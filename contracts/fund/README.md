@@ -1,0 +1,91 @@
+# Mew Fund pledge
+
+All-or-nothing crowdfunding. Not deployed yet.
+
+Each contribution is its own box at the campaign's address. If the pledges reach
+the goal, the creator is paid. If not, every backer takes their own boxes back.
+**There are no admin keys.** Nobody, Mew included, can move a pledge except by
+the rules below.
+
+| blocks | what can happen |
+|---|---|
+| up to the campaign's end | the app takes pledges; the creator can pay out once the goal is met |
+| the next 720 (about a day) | the creator can pay out |
+| up to 2,160 after the end (about three days) | anyone can pay out, with no signature |
+| after that | each backer can take their own pledges back |
+
+| file | what |
+|---|---|
+| [`pledge.es`](pledge.es) | the contract |
+| [`template.json`](template.json) | the compiled contract with a campaign's settings left out |
+| [`vectors.json`](vectors.json) | example campaigns with their trees and addresses |
+| [`fund-pledge-tree.mjs`](../../scripts/fund-pledge-tree.mjs) | `pledgeTree(settings)`: a campaign's ErgoTree from the template, no compiler needed |
+| [`fund-pledge-tx.mjs`](../../scripts/fund-pledge-tx.mjs) | the pledge, payout and refund transactions |
+| [`fund-pledge.mjs`](../../scripts/fund-pledge.mjs) | `compilePledge(settings)`: the same tree from the compiler |
+| [`fund-pledge-template.mjs`](../../scripts/fund-pledge-template.mjs) | rewrites the two JSON files after a change to the contract |
+
+Compiled as ErgoTree v1 with constants segregated. Every campaign has its own
+address; ERG campaigns share one template and token campaigns share another.
+
+## Campaign settings
+
+| constant | meaning |
+|---|---|
+| `_creator` | the creator's key, from a plain wallet address: gets the money when the goal is met |
+| `_feeTree` | the Mew fee address |
+| `_tokenId` | the funding token; empty means ERG |
+| `_goal` | in nanoERG or token base units |
+| `_soloEnd` | the campaign's end + 720: until then only the creator can pay out |
+| `_payoutEnd` | the campaign's end + 2,160: the last block for a payout |
+| `_feeDivisor` | fee = raised / divisor (100 = 1%) |
+| `_txFee` | most nanoERG a payout may leave for the miner (0.005 ERG) |
+
+Two campaigns with the same settings have the same address, so an app must keep
+them apart (one block between their ends is enough).
+
+## Pledge box
+
+- R4: the backer's public key (SigmaProp).
+- ERG campaign: the pledged ERG.
+- Token campaign: the pledged token plus 0.005 ERG, so a payout can fund its
+  outputs and the miner fee. The backer gets that ERG back on a refund.
+
+## Spending
+
+**Payout**, up to and including `_payoutEnd`:
+
+- Every input is a pledge of this campaign; no wallet or other boxes.
+- The pledges add up to at least `_goal`.
+- `OUTPUTS(0)` pays the creator everything raised minus the fee, and all the ERG
+  except the fee box and at most `_txFee`.
+- `OUTPUTS(1)` pays the fee address the fee.
+- Up to and including `_soloEnd` the creator signs. A payout may leave pledges
+  out, so without this anyone could close a campaign the moment it reaches the
+  goal, and the creator would lose the rest.
+- Only `INPUTS(0)` runs the full check. Every other pledge checks that
+  `INPUTS(0)` is a pledge of the same campaign, so the cost grows linearly:
+  about 2,700 per pledge, and a node's mempool takes up to 4,900,000.
+
+**Refund**, after `_payoutEnd`: the backer whose key is in R4.
+
+## Known limits
+
+- After the creator's day, whoever pays out chooses the pledges. Ones left out
+  can be paid out only if they reach the goal again; otherwise they are refunded.
+  A creator who pays out in time decides this themselves.
+- One payout spends at most 400 pledges in our apps. They ask for at least 1/400
+  of the goal per pledge, so a goal that is met can always be paid out.
+- The contract can't tell when a pledge was made. One sent after the end still
+  counts until `_payoutEnd`.
+- A creator can pledge to their own campaign. That is a real pledge, and it pays
+  the fee like any other.
+- One funding asset per campaign. The contract does not protect other tokens in
+  a pledge box, and a box without a valid R4 can be paid out but never refunded.
+  Our apps never make such boxes, and ignore them (`isPledge`).
+
+## Checks
+
+```
+npm test                              # the contract's rules, and what the apps use
+node scripts/mutate-fund-pledge.mjs   # weakens each rule, expects a test to fail
+```
