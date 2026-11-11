@@ -182,6 +182,13 @@
 			"address": "2Czxg7U54ZyGMzjt35EYX9g98H9UjFqteuYWX5CSgGCYWAjg1ng2jgm4BHjA6u1Azeo7EYQsBMVLbhRreNASJu54ho"
 		},
 		{
+			"name": "MewPayments v2",
+			"status": "live",
+			"source": "contracts/payments/mewpayments.es",
+			"treeVersion": 1,
+			"address": "6i6n7QjctdRnVS8WsSCzTKBwPh9FuaKgeEWXHPXmetC31EhnwDxPrmSUVxrbnAVtpmkhQrWaCw4pmNjXnhBL8VETsCVe8tbL6hroSx3mzWUiwpVwvemewjtvG1FUrQkomBws3hsArCvot4XbrxwtQnh1G1KD7e6FP4uZXaRbJVaRKrHU9wFAJU2HJAuxdePaR2kWN4JMFwQ6w4TZLXZcNzz74xNCiQv3FNeHxPwnuGG31g9m1aaR316GHarhytLDBBXgQ1XX8c9FY5XRxv1sNTPLscZAUeBZ5bg6f15YWzNVv4qigJdj1a5VRkCLSZMcgj24523HczUuhPGQUrWy4WFqD1Ziie8wxb43waRSiQN52jfYm4yftZ3nsk2z2GHJsxhARzX4TNzT2WQMkF35nwDNwb5adntsi2G8TH91c34XHRDNh3CVb3zRp8BjBgf4BhYBF3yUcB1ygQoYhxwiBBSvzLtqAFh4jrjxdq7sNrxukPp99sK3xBiA59K7u1bs6BcGPBHA2AQPmKtsA7kzpR1vpaSoAYmprrEg8gduYeew7ncASENJuhxXhJMJYM5T1qynd4otyrYVSSbbRDfnP8PuQCbfwmxPcENCjQ514aU9VeMXjKX5DWhZyuirr64gQnE91JTNfpHAWo5"
+		},
+		{
 			"name": "Ergo Names · Registrar V5",
 			"status": "live",
 			"source": "contracts/ergo-names/registrar-v5.es",
