@@ -5,7 +5,8 @@
   "description": "ErgoScript sources of the Mew Finance contracts, with a script that proves each one compiles to what is on chain.",
   "scripts": {
     "verify": "node scripts/verify.mjs",
-    "verify:chain": "node scripts/verify.mjs --chain"
+    "verify:chain": "node scripts/verify.mjs --chain",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
