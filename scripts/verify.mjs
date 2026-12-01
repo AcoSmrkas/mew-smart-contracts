@@ -32,9 +32,11 @@ async function getJson(url) {
 	return res.json();
 }
 
-/** How many boxes the explorer has ever seen at this ErgoTree. */
-async function boxCount(tree) {
-	return (await getJson(`${EXPLORER}/boxes/byErgoTree/${tree}?limit=1`)).total;
+/** How many boxes the explorer has ever seen at this address. By address, not
+ *  by ErgoTree: the explorer answers HTTP 400 when the tree in the URL is long
+ *  (Registrar V6). */
+async function boxCount(address) {
+	return (await getJson(`${EXPLORER}/boxes/byAddress/${address}?limit=1`)).total;
 }
 
 // --- Plain contracts: the source compiles straight to the pinned tree. -------
@@ -53,7 +55,7 @@ async function verifyPlain(entry) {
 	const pinned = ErgoAddress.fromBase58(entry.address).ergoTree;
 	check(tree === pinned, 'source compiles to the pinned address', entry.address);
 	// Information only: a contract nobody has used yet is not a failure.
-	if (withChain) console.log(`  · ${await boxCount(pinned)} box(es) on mainnet so far`);
+	if (withChain) console.log(`  · ${await boxCount(entry.address)} box(es) on mainnet so far`);
 }
 
 // --- Lithos Lock: every parameter is a compile-time constant. ----------------
