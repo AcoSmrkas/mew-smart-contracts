@@ -1,12 +1,12 @@
 {
   // Ergo Name Record V3 — final-generation name state, issued only by the
   // Registrar V6. Changes from V2:
-  // - yearly renewal price is set in US cents by label length (3 and 4
+  // - yearly renewal price is set in US cents by label length (1 to 4
   //   characters cost a premium) and paid in ERG at the ERG/USD oracle pool
   //   rate; renewal needs the oracle box as data input 0;
   // - the owner may renew for a grace period after expiry; afterwards the
-  //   record is frozen (only a listing cancel remains) and the registrar may
-  //   issue the name again;
+  //   record is frozen (only a listing cancel and keep, action 7, remain)
+  //   and the registrar may issue the name again;
   // - renewal always extends from the previous expiry, to at most three
   //   renewal periods after the current height;
   // - treasury and sale-fee recipients are ErgoTrees, so multisigs work;
@@ -54,6 +54,8 @@
   val standardCents: Long = 500L
   val premium4Cents: Long = 2000L
   val premium3Cents: Long = 5000L
+  val premium2Cents: Long = 10000L
+  val premium1Cents: Long = 25000L
   val oracleNft: Coll[Byte] = fromBase16("6a2b821b5727e85beb5e78b4efb9f0250d59cd48481d2ded2c23e91ba1d07c66")
   val maxOracleAge: Int = 60
   val minNanoErgPerUsd: Long = 100000000L
@@ -70,8 +72,9 @@
   // supported fee tier. The buyer funds any extra minimum-box value needed by
   // the fee output, and the widget must show that network requirement.
   val minListingPrice: Long = 2000000L
-  // Keeps the record box small: 1,024 bytes of records stay well inside the
-  // minimum box value.
+  // Keeps the record box small: a full 1,024 bytes of web records with a
+  // 63-emoji label make a box of about 2,800 bytes, just over 0.001 ERG at
+  // 360 nanoERG per byte, so the builders give records 0.002 ERG.
   val maxWebRecords: Int = 1024
   // Mart's fee units are hundred-thousandths: 3000 = 3.0% and 2000 = 2.0%.
   val feeDenominator: BigInt = 100000L.toBigInt
@@ -89,8 +92,12 @@
   // R7 always ends in ".erg" or ".ergo" (enforced by the registrar).
   val ergoSuffix: Coll[Byte] = fromBase16("2e6572676f")
   val isErgo: Boolean = label.size > 5 && label.slice(label.size - 5, label.size) == ergoSuffix
-  val labelLength: Int = if (isErgo) label.size - 5 else label.size - 4
-  val yearlyCents: Long = if (labelLength == 3) premium3Cents else if (labelLength == 4) premium4Cents else standardCents
+  // Length in characters: an emoji is four bytes, of which three are
+  // continuation bytes (80-BF, signed -128 to -65), so those are not counted.
+  val labelBytes: Coll[Byte] = if (isErgo) label.slice(0, label.size - 5) else label.slice(0, label.size - 4)
+  val labelLength: Int = labelBytes.fold(0, { (count: Int, byte: Byte) => if (byte <= -65.toByte) count else count + 1 })
+  val yearlyCents: Long = if (labelLength == 1) premium1Cents else if (labelLength == 2) premium2Cents else
+    if (labelLength == 3) premium3Cents else if (labelLength == 4) premium4Cents else standardCents
   val unlisted: Boolean = listedPrice == 0L && listedFee == 0L
   val allowedListingFee: Boolean = listedFee == 3000L ||
     listedFee == 2800L ||
