@@ -411,6 +411,30 @@ describe('swap order: attacks on a fill', () => {
 		pass(c, fillOne(c, order(c, { pool: one, sell: ERG_ID, base: 10n * ERG })));
 	});
 
+	it('refuses a pool box holding a token after its own, priced by it or not', () => {
+		// A real pool script with an extra token at the end: [NFT, LP, Y, Z] or [NFT, LP, X, Y, Z].
+		// Its script lets it be spent unchanged, leaving Z out of the next box.
+		const fat = (c, kind) => {
+			const p = kind === 'n2t' ? n2tPool(c) : t2tPool(c);
+			const party = c.chain.addParty(p.tree, `fat-${kind}`);
+			party.addBalance({ nanoergs: p.box.value, tokens: [...p.box.assets, { tokenId: TOK_Z, amount: 1n }] }, p.box.additionalRegisters);
+			return { ...p, box: party.utxos.toArray()[0] };
+		};
+		for (const [kind, sell, base] of [['n2t', ERG_ID, 10n * ERG], ['t2t', TOK_X, 1000n]]) {
+			const c = setup();
+			const p = fat(c, kind);
+			const h = honest({ pool: p, sell, base });
+			const o = order(c, { pool: p, sell, base, minOut: h.out });
+			// The trader paid minOut units of Z, which the pool holds one of.
+			const bobBoxes = c.bob.utxos.toArray().map((box) => ({ box }));
+			fail(c, tx(c, [{ box: p.box, out: 0 }, { box: o.box, out: 1 }, ...bobBoxes], [successor(p, 0n, 0n), reward(c, o, { out: h.out, buys: TOK_Z })]), [c.bob]);
+			// Even a fill at the pool's real quote waits for its next, well-formed box.
+			fail(c, fillOne(c, o));
+		}
+		const c = setup();
+		pass(c, fillOne(c, order(c, { pool: t2tPool(c), sell: TOK_X, base: 1000n })));
+	});
+
 	it('refuses a token/token pool whose X and Y are the same token', () => {
 		const c = setup();
 		const same = t2tPool(c, { xId: TOK_Y, yId: TOK_Y });
@@ -604,7 +628,20 @@ describe('swap order: refund', () => {
 			'R6 an Int': { R6: SInt(1).toHex() },
 			'R7 a Coll[Byte]': { R7: SColl(SByte, 'aa').toHex() },
 			'R8 a Long': { R8: SLong(1n).toHex() },
-			'R8 empty': { R8: SColl(SLong, []).toHex() }
+			'R8 empty': { R8: SColl(SLong, []).toHex() },
+			'R5 a Long': { R5: SLong(1n).toHex() },
+			'R5 a SigmaProp': { R5: 'R4' },
+			'R5 a Coll[Long]': { R5: SColl(SLong, [1n]).toHex() },
+			'R6 a Coll[Byte]': { R6: SColl(SByte, 'aa').toHex() },
+			'R6 a Coll[Long]': { R6: SColl(SLong, [1n]).toHex() },
+			'R7 an Int': { R7: SInt(1).toHex() },
+			'R7 a Coll[Long]': { R7: SColl(SLong, [1n]).toHex() },
+			'R8 a Coll[Byte]': { R8: SColl(SByte, 'aabb').toHex() },
+			'R8 an Int': { R8: SInt(5).toHex() },
+			'R6 to R8 missing': { R6: undefined },
+			'R7 and R8 missing': { R7: undefined },
+			'R8 missing': { R8: undefined },
+			'R8 one element': { R8: SColl(SLong, [1n]).toHex() }
 		};
 		for (const [name, edit] of Object.entries(cases)) {
 			const c = setup();
@@ -618,6 +655,7 @@ describe('swap order: refund', () => {
 				R8: SColl(SLong, [EX_FEE, MAX_MINER_FEE]).toHex(),
 				...edit
 			};
+			if (all.R5 === 'R4') all.R5 = all.R4;
 			// Registers are dense: everything after a missing one is missing too.
 			const regs = {};
 			for (const k of ['R4', 'R5', 'R6', 'R7', 'R8']) {
@@ -629,6 +667,8 @@ describe('swap order: refund', () => {
 			const o = { box: party.utxos.toArray()[0], pool: p, sell: ERG_ID, base, value: base + EX_FEE + MAX_MINER_FEE + REWARD_ERG };
 			assert.equal(run(c, refund(c, o), [c.alice]), true, `refund with ${name}`);
 			assert.equal(run(c, refund(c, o), [c.bob]), false, `refund by bob with ${name}`);
+			// A fill paying the usual reward is refused too (without R8 the fees count as 0, so the
+			// trader keeps that ERG).
 			assert.equal(run(c, fillOne(c, o)), false, `fill with ${name}`);
 		}
 	});

@@ -48,11 +48,14 @@
     val n2t      = poolHash == fromBase16("f98a8e625ec8c5f8ca72a2be314c92134ddc9d6d0c1a6ccaa453787a3a5f877d")
     val t2t      = poolHash == fromBase16("20abab25b548fc8ff06c6ae206fd6799c86eff0e48120aa81ef9a5ec9746e210")
 
-    // Pool sides. ERG/token: tokens [NFT, LP, Y], X = the box value.
-    // token/token: tokens [NFT, LP, X, Y]. Y is the last token either way.
+    // Pool sides, by position: ERG/token tokens [NFT, LP, Y] with X = the box value;
+    // token/token tokens [NFT, LP, X, Y]. The pool box must hold exactly those tokens (its
+    // script fixes the count of its next box, not of itself).
     val token2  = pool.tokens.getOrElse(2, none)
-    val y       = pool.tokens.getOrElse(pool.tokens.size - 1, none)
-    val xAmount = Coll(token2._2, pool.value)(if (n2t) 1 else 0)
+    val token3  = pool.tokens.getOrElse(3, none)
+    val isN2t   = if (n2t) 1 else 0
+    val y       = Coll(token3, token2)(isN2t)
+    val xAmount = Coll(token2._2, pool.value)(isN2t)
 
     // The order sells X for Y, or Y for X; anything else cannot be filled (refund only),
     // including a token/token pool whose X and Y are the same token.
@@ -92,6 +95,7 @@
 
     sigmaProp(allOf(Coll(
       anyOf(Coll(sellsX, sellsY)),
+      pool.tokens.size == Coll(4, 3)(isN2t),
       base > 0L,
       minOut > 0L,
       fee > 0,

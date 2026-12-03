@@ -41,15 +41,27 @@ const mutations = [
 	['fees not taken from the ERG kept', 'exFee.toBigInt - maxMinerFee.toBigInt', '0.toBigInt'],
 	['ERG sold not taken from the ERG kept', 'Coll(0L, base)(if (ergIn) 1 else 0)', '0L'],
 	['refund without the redeemer', '  } else {\n    redeemer\n  }', '  } else {\n    sigmaProp(true)\n  }'],
+	['no pool token count check', '      pool.tokens.size == Coll(4, 3)(isN2t),\n', ''],
+	[
+		'Y as the pool box last token, no token count check',
+		'      pool.tokens.size == Coll(4, 3)(isN2t),\n',
+		'',
+		'val y       = Coll(token3, token2)(isN2t)',
+		'val y       = pool.tokens.getOrElse(pool.tokens.size - 1, none)'
+	],
 	// Same logic with a lazy &&: the compiler then moves the R5 read above the refund.
 	['lazy && in the fill branch', 'val t2tOk   = allOf(Coll(t2t, token2._1 != y._1))', 'val t2tOk   = t2t && token2._1 != y._1']
 ];
 
 let missed = 0;
 try {
-	for (const [name, from, to] of mutations) {
-		if (!orig.includes(from)) throw new Error(`mutation "${name}": text not found in the source`);
-		writeFileSync(path, orig.replace(from, to));
+	for (const [name, ...edits] of mutations) {
+		let src = orig;
+		for (let i = 0; i < edits.length; i += 2) {
+			if (!src.includes(edits[i])) throw new Error(`mutation "${name}": text not found in the source`);
+			src = src.replace(edits[i], edits[i + 1]);
+		}
+		writeFileSync(path, src);
 		let caught = false;
 		try {
 			execFileSync(process.execPath, ['--test', 'test/dex-swap-order.test.mjs'], { cwd: root, stdio: 'pipe' });
