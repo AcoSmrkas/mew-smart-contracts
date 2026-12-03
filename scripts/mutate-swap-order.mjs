@@ -33,7 +33,9 @@ const mutations = [
 	['refund without the redeemer', '  } else {\n    redeemer\n  }', '  } else {\n    sigmaProp(true)\n  }'],
 	['fees not taken from the ERG kept', 'exFee.toBigInt - maxMinerFee.toBigInt', '0.toBigInt'],
 	['ERG sold not taken from the ERG kept', '(if (ergIn) base else 0L)', '0L'],
-	['pool must be input 0', 'val pool  = pools.getOrElse(0, SELF)', 'val pool  = INPUTS(0)']
+	['pool must be input 0', 'val pool  = pools.getOrElse(0, SELF)', 'val pool  = INPUTS(0)'],
+	['pool NFT amount not checked', 'first._1 == poolNftId && first._2 == 1L', 'first._1 == poolNftId'],
+	['token/token pool with X == Y allowed', 't2t && token2._1 != y._1', 't2t']
 ];
 
 let missed = 0;

@@ -32,10 +32,14 @@
     val maxMinerFee = fees.getOrElse(1, 0L)
     val reward      = OUTPUTS.getOrElse(rewardIndex.getOrElse(-1), SELF)
 
-    // The pool is whichever input holds its NFT, and it must run a Mew V2 pool script, so a
-    // box that only looks like the pool cannot set the price. That script refuses a second
-    // input holding its NFT.
-    val pools = INPUTS.filter({ (b: Box) => b.tokens.getOrElse(0, none)._1 == poolNftId })
+    // The pool is whichever input holds exactly one of its NFT first, and it must run one of
+    // the two Mew V2 pool scripts byte for byte (the same template with another constant is
+    // another script), so a box that only looks like the pool cannot set the price. That
+    // script refuses a second input holding its NFT.
+    val pools = INPUTS.filter({ (b: Box) =>
+      val first = b.tokens.getOrElse(0, none)
+      first._1 == poolNftId && first._2 == 1L
+    })
     val pool  = pools.getOrElse(0, SELF)
     val poolHash = blake2b256(pool.propositionBytes)
     val n2t   = poolHash == fromBase16("f98a8e625ec8c5f8ca72a2be314c92134ddc9d6d0c1a6ccaa453787a3a5f877d")
@@ -48,7 +52,8 @@
     val y       = if (n2t) token2 else token3
     val xAmount = if (n2t) pool.value else token2._2
 
-    // 1: the order sells X for Y. 2: it sells Y for X. 0: it cannot be filled (refund only).
+    // 1: the order sells X for Y. 2: it sells Y for X. 0: it cannot be filled (refund only),
+    // which includes a token/token pool whose X and Y are the same token.
     val ergIn = SELF.tokens.size == 0
     val sold  = SELF.tokens.getOrElse(0, none)
     val side =
@@ -57,7 +62,7 @@
       } else if (SELF.tokens.size == 1 && sold._2 == base) {
         if (n2t) {
           if (sold._1 == y._1) 2 else 0
-        } else if (t2t) {
+        } else if (t2t && token2._1 != y._1) {
           if (sold._1 == token2._1) 1 else if (sold._1 == y._1) 2 else 0
         } else 0
       } else 0

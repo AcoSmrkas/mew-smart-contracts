@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { compile } from '@fleet-sdk/compiler';
-import { ErgoUnsignedInput, OutputBuilder, TransactionBuilder } from '@fleet-sdk/core';
+import { ErgoAddress, ErgoUnsignedInput, OutputBuilder, TransactionBuilder } from '@fleet-sdk/core';
+import { blake2b256, hex } from '@fleet-sdk/crypto';
 import { MockChain } from '@fleet-sdk/mock-chain';
 import { SByte, SColl, SGroupElement, SInt, SLong, SSigmaProp } from '@fleet-sdk/serializer';
 
@@ -18,7 +19,9 @@ const POOL = { n2t: build(source('pool-n2t.es')), t2t: build(source('pool-t2t.es
 // Each pool with one number changed: the same rules, a different script.
 const LOOKALIKE = {
 	n2t: build(source('pool-n2t.es').replace('HEIGHT - 720', 'HEIGHT - 721')),
-	t2t: build(source('pool-t2t.es').replace('HEIGHT - 720', 'HEIGHT - 721'))
+	t2t: build(source('pool-t2t.es').replace('HEIGHT - 720', 'HEIGHT - 721')),
+	// The same template with fee denominator 1: it lets almost the whole reserve out for any input.
+	n2tFee1: build(source('pool-n2t.es').replace('val feeDenom = 10000.toBigInt', 'val feeDenom = 1.toBigInt'))
 };
 
 const ERG = 1_000_000_000n;
@@ -46,15 +49,15 @@ function setup() {
 
 // --- pools -------------------------------------------------------------------
 
-function n2tPool(c, { nft = NFT_A, lp = LP_A, yId = TOK_Y, x = 1000n * ERG, y = 1_000_000n, fee = FEE_NUM, tree = POOL.n2t } = {}) {
+function n2tPool(c, { nft = NFT_A, nftAmount = 1n, lp = LP_A, yId = TOK_Y, x = 1000n * ERG, y = 1_000_000n, fee = FEE_NUM, tree = POOL.n2t } = {}) {
 	const party = c.chain.addParty(tree, `pool-${nft.slice(0, 4)}`);
 	const tokens = [
-		{ tokenId: nft, amount: 1n },
+		{ tokenId: nft, amount: nftAmount },
 		{ tokenId: lp, amount: MAX - 1_000_000n },
 		{ tokenId: yId, amount: y }
 	];
 	party.addBalance({ nanoergs: x, tokens }, { R4: SInt(fee).toHex() });
-	return { kind: 'n2t', box: party.utxos.toArray()[0], nft, lp, yId, x, y, fee: BigInt(fee), tree };
+	return { kind: 'n2t', box: party.utxos.toArray()[0], nft, nftAmount, lp, yId, x, y, fee: BigInt(fee), tree };
 }
 
 function t2tPool(c, { nft = NFT_A, lp = LP_A, xId = TOK_X, yId = TOK_Y, x = 1_000_000n, y = 2_000_000n, fee = FEE_NUM, tree = POOL.t2t } = {}) {
@@ -66,22 +69,21 @@ function t2tPool(c, { nft = NFT_A, lp = LP_A, xId = TOK_X, yId = TOK_Y, x = 1_00
 		{ tokenId: yId, amount: y }
 	];
 	party.addBalance({ nanoergs: ERG, tokens }, { R4: SInt(fee).toHex() });
-	return { kind: 't2t', box: party.utxos.toArray()[0], nft, lp, xId, yId, x, y, fee: BigInt(fee), tree };
+	return { kind: 't2t', box: party.utxos.toArray()[0], nft, nftAmount: 1n, lp, xId, yId, x, y, fee: BigInt(fee), tree };
 }
 
 /** The pool's next box after `dx` X and `dy` Y move in (negative = out). */
 function successor(p, dx, dy) {
 	const lp = { tokenId: p.lp, amount: MAX - 1_000_000n };
-	const nft = { tokenId: p.nft, amount: 1n };
+	const nft = { tokenId: p.nft, amount: p.nftAmount };
+	// sum: false keeps a token/token pool whose X and Y are one token as two entries.
 	const out =
 		p.kind === 'n2t'
 			? new OutputBuilder(p.x + dx, p.tree).addTokens([nft, lp, { tokenId: p.yId, amount: p.y + dy }])
-			: new OutputBuilder(ERG, p.tree).addTokens([
-					nft,
-					lp,
-					{ tokenId: p.xId, amount: p.x + dx },
-					{ tokenId: p.yId, amount: p.y + dy }
-				]);
+			: new OutputBuilder(ERG, p.tree).addTokens(
+					[nft, lp, { tokenId: p.xId, amount: p.x + dx }, { tokenId: p.yId, amount: p.y + dy }],
+					{ sum: false }
+				);
 	return out.setAdditionalRegisters({ R4: SInt(Number(p.fee)).toHex() }).setCreationHeight(NOW);
 }
 
@@ -350,6 +352,47 @@ describe('swap order: attacks on a fill', () => {
 		const h = honest(o);
 		fail(c, tx(c, [{ box: real.box, out: 0 }, { box: o.box, out: 1 }, { box }], [h.next, reward(c, o, h)]), [bobFake]);
 		pass(c, fillOne(c, o));
+	});
+
+	it('refuses the same pool template with another constant (fee denominator 1), holding the real NFT', () => {
+		const c = setup();
+		const real = n2tPool(c);
+		const o = order(c, { pool: real, sell: ERG_ID, base: 10n * ERG });
+		// Same reserves and the same honest quote: only the script differs.
+		const fake = n2tPool(c, { tree: LOOKALIKE.n2tFee1 });
+		const hf = honest({ ...o, pool: fake });
+		fail(c, tx(c, [{ box: fake.box, out: 0 }, { box: o.box, out: 1 }], [hf.next, reward(c, o, hf)]));
+		pass(c, fillOne(c, o));
+	});
+
+	it('refuses a pool holding its NFT id with an amount other than 1', () => {
+		const c = setup();
+		const two = n2tPool(c, { nftAmount: 2n });
+		fail(c, fillOne(c, order(c, { pool: two, sell: ERG_ID, base: 10n * ERG })));
+		const one = n2tPool(c, { nft: NFT_B, lp: LP_B });
+		pass(c, fillOne(c, order(c, { pool: one, sell: ERG_ID, base: 10n * ERG })));
+	});
+
+	it('refuses a token/token pool whose X and Y are the same token', () => {
+		const c = setup();
+		const same = t2tPool(c, { xId: TOK_Y, yId: TOK_Y });
+		assert.equal(same.box.assets.length, 4);
+		const o = order(c, { pool: same, sell: TOK_Y, base: 10_000n });
+		const h = honest(o);
+		// The pool script itself takes this swap.
+		assert.equal(h.buys, TOK_Y);
+		fail(c, fillOne(c, o));
+		pass(c, fillOne(c, order(c, { pool: t2tPool(c, { nft: NFT_B, lp: LP_B }), sell: TOK_X, base: 10_000n })));
+	});
+
+	it('pins the scripts of the live pools in deployed.json', () => {
+		const deployed = JSON.parse(readFileSync(new URL('../deployed.json', import.meta.url), 'utf8')).contracts;
+		const src = source('swap-order.es');
+		for (const file of ['contracts/dex/pool-n2t.es', 'contracts/dex/pool-t2t.es']) {
+			const entry = deployed.find((e) => e.source === file && e.status === 'live');
+			const tree = ErgoAddress.fromBase58(entry.address).ergoTree;
+			assert.ok(src.includes(`fromBase16("${hex.encode(blake2b256(hex.decode(tree)))}")`), file);
+		}
 	});
 
 	it('refuses a reward to any other address', () => {
