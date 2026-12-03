@@ -1,15 +1,17 @@
 // Mutation check for contracts/dex/swap-order.es: weakens one rule at a time, runs the swap
 // order tests against the weakened script, and reports any change the tests did not catch.
-// The source file is restored afterwards, also on failure.
+// Each weakened script is written to a temp directory and handed to the tests through
+// SWAP_ORDER_SOURCE; the source file in the repo is only read, never written.
 //
 //   node scripts/mutate-swap-order.mjs
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const path = `${root}contracts/dex/swap-order.es`;
-const orig = readFileSync(path, 'utf8');
+const orig = readFileSync(`${root}contracts/dex/swap-order.es`, 'utf8');
 const N2T_HASH = 'f98a8e625ec8c5f8ca72a2be314c92134ddc9d6d0c1a6ccaa453787a3a5f877d';
 const T2T_HASH = '20abab25b548fc8ff06c6ae206fd6799c86eff0e48120aa81ef9a5ec9746e210';
 
@@ -54,25 +56,36 @@ const mutations = [
 ];
 
 let missed = 0;
+const dir = mkdtempSync(join(tmpdir(), 'swap-order-mutant-'));
+const mutant = join(dir, 'swap-order.es');
+const passes = (src) => {
+	writeFileSync(mutant, src);
+	try {
+		execFileSync(process.execPath, ['--test', 'test/dex-swap-order.test.mjs'], {
+			cwd: root,
+			stdio: 'pipe',
+			env: { ...process.env, SWAP_ORDER_SOURCE: mutant }
+		});
+		return true;
+	} catch {
+		return false;
+	}
+};
 try {
+	// The unchanged copy must pass, or every mutation would look caught.
+	if (!passes(orig)) throw new Error('the tests fail on the unchanged script');
 	for (const [name, ...edits] of mutations) {
 		let src = orig;
 		for (let i = 0; i < edits.length; i += 2) {
 			if (!src.includes(edits[i])) throw new Error(`mutation "${name}": text not found in the source`);
 			src = src.replace(edits[i], edits[i + 1]);
 		}
-		writeFileSync(path, src);
-		let caught = false;
-		try {
-			execFileSync(process.execPath, ['--test', 'test/dex-swap-order.test.mjs'], { cwd: root, stdio: 'pipe' });
-		} catch {
-			caught = true;
-		}
+		const caught = !passes(src);
 		if (!caught) missed++;
 		console.log(`${caught ? 'caught' : 'MISSED'}  ${name}`);
 	}
 } finally {
-	writeFileSync(path, orig);
+	rmSync(dir, { recursive: true, force: true });
 }
 console.log(missed ? `\n${missed} mutation(s) not caught` : `\nAll ${mutations.length} mutations caught.`);
 process.exit(missed ? 1 : 0);

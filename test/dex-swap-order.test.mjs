@@ -14,7 +14,12 @@ import { SByte, SColl, SGroupElement, SInt, SLong, SSigmaProp } from '@fleet-sdk
 const source = (path) => readFileSync(new URL(`../contracts/dex/${path}`, import.meta.url), 'utf8');
 const build = (src) =>
 	compile(src, { version: 1, segregateConstants: true, includeSize: true, network: 'mainnet' }).toHex();
-const ORDER = build(source('swap-order.es'));
+// scripts/mutate-swap-order.mjs sets SWAP_ORDER_SOURCE to a weakened copy of the order script
+// in a temp directory, so the real source file is never changed.
+const ORDER_SOURCE = process.env.SWAP_ORDER_SOURCE
+	? readFileSync(process.env.SWAP_ORDER_SOURCE, 'utf8')
+	: source('swap-order.es');
+const ORDER = build(ORDER_SOURCE);
 const POOL = { n2t: build(source('pool-n2t.es')), t2t: build(source('pool-t2t.es')) };
 // Each pool with one number changed: the same rules, a different script.
 const LOOKALIKE = {
@@ -449,7 +454,7 @@ describe('swap order: attacks on a fill', () => {
 
 	it('pins the scripts of the live pools in deployed.json', () => {
 		const deployed = JSON.parse(readFileSync(new URL('../deployed.json', import.meta.url), 'utf8')).contracts;
-		const src = source('swap-order.es');
+		const src = ORDER_SOURCE;
 		for (const file of ['contracts/dex/pool-n2t.es', 'contracts/dex/pool-t2t.es']) {
 			const entry = deployed.find((e) => e.source === file && e.status === 'live');
 			const tree = ErgoAddress.fromBase58(entry.address).ergoTree;
