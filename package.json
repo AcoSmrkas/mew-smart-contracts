@@ -15,6 +15,7 @@
     "@fleet-sdk/compiler": "0.10.0",
     "@fleet-sdk/core": "0.10.0",
     "@fleet-sdk/crypto": "0.10.0",
+    "@fleet-sdk/mock-chain": "0.10.0",
     "@fleet-sdk/serializer": "0.10.0"
   }
 }
