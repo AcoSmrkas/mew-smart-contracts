@@ -81,11 +81,17 @@ const asBox = (b) => ({
 });
 const unspent = async (address) =>
 	(await req('/blockchain/box/unspent/byAddress?offset=0&limit=200&includeUnconfirmed=false&excludeMempoolSpent=true', JSON.stringify(address))).map(asBox);
+/** The pool's newest confirmed box that no mempool transaction spends. Other people trade on
+ *  these testnet pools too, so wait while one of their swaps is pending. */
 async function poolBox(nft) {
-	for (const t of POOL_TREES) {
-		const boxes = await req('/blockchain/box/unspent/byErgoTree?offset=0&limit=50&includeUnconfirmed=false&excludeMempoolSpent=true', JSON.stringify(t));
-		const box = boxes.find((b) => b.assets[0]?.tokenId === nft);
-		if (box) return asBox(box);
+	for (let i = 0; i < 120; i++) {
+		for (const t of POOL_TREES) {
+			const boxes = await req('/blockchain/box/unspent/byErgoTree?offset=0&limit=50&includeUnconfirmed=false&excludeMempoolSpent=true', JSON.stringify(t));
+			const box = boxes.find((b) => b.assets[0]?.tokenId === nft);
+			if (box) return asBox(box);
+		}
+		if (i === 0) log(`pool ${nft.slice(0, 8)} is being spent by someone else's pending transaction; waiting`);
+		await sleep(5000);
 	}
 	throw new Error(`no unspent Mew V2 pool with NFT ${nft.slice(0, 8)}`);
 }
@@ -163,7 +169,7 @@ async function refuse(label, tx, who = filler) {
 	const why = await req('/transactions/check', signed.to_json()).then(() => '', (e) => String(e));
 	if (!why) throw new Error(`${label}: NOT refused (signer and node accepted it)`);
 	refused++;
-	log(`refused: ${label} · by the node`);
+	log(`refused: ${label} · by the node (${why.slice(0, 160)})`);
 }
 
 // --- pools, orders, fills -----------------------------------------------------
@@ -254,6 +260,21 @@ function fillTx(fills, height, edit = {}) {
 		.build()
 		.toEIP12Object();
 }
+/** Builds the fill on the pools' newest boxes and sends it; rebuilds if someone else's swap
+ *  spends a pool first. */
+async function sendFill(label, orders) {
+	for (let attempt = 1; ; attempt++) {
+		const fills = await Promise.all(orders.map(prepare));
+		const h = Math.max(...fills.map((f) => f.height));
+		try {
+			return { fills, ...(await send(label(fills), fillTx(fills, h), filler)) };
+		} catch (e) {
+			if (attempt >= 6) throw e;
+			log(`fill not accepted (${String(e.message ?? e).slice(0, 160)}); rebuilding on the newest pool boxes`);
+			await sleep(15000);
+		}
+	}
+}
 async function prepare(order) {
 	const pool = poolState(await poolBox(order.pool.nft));
 	const height = await tip();
@@ -283,7 +304,7 @@ if ((await balance()) < 3_000_000_000n) {
 const minOutFor = async (nft, sell, base) => {
 	const p = poolState(await poolBox(nft));
 	const out = sell === p.xId ? quote(p.x, p.y, base, p.fee) : quote(p.y, p.x, base, p.fee);
-	return (out * 99n) / 100n; // 1% slippage
+	return (out * 97n) / 100n; // 3% slippage: others trade on these pools too
 };
 const ergA = { nft: POOL_ERG_A };
 const aB = { nft: POOL_A_B };
@@ -301,7 +322,7 @@ const [o1, oRefund] = await createOrders('create two orders (0.5 tERG → A; 0.1
 	await refuse('fill whose reward names the other order', fillTx([f], f.height, { rewards: [rewardOutput(o1, f, { orderId: oRefund.box.boxId })] }));
 	await refuse("fill keeping 1 nanoERG of the trader's ERG", fillTx([f], f.height, { rewards: [rewardOutput(o1, f, { value: REWARD_ERG - 1n })] }));
 	await refuse('fill with var 0 at the pool next box', fillTx([f], f.height, { rewardIndex: [0] }));
-	const fill = await send(`fill 0.5 tERG → ${f.out} A on ERG/A`, fillTx([f], f.height), filler);
+	const fill = await sendFill((xs) => `fill 0.5 tERG → ${xs[0].out} A on ERG/A`, [o1]);
 
 	const height = await tip();
 	const back = (to) =>
@@ -329,7 +350,7 @@ const [o2, o3] = await createOrders('create two orders (1,000,000 A → tERG; 1,
 	await refuse('two-pool fill paying one nanoERG less on A → ERG', fillTx([f2, f3], h, { rewards: [rewardOutput(o2, { ...f2, out: f2.out - 1n }), undefined] }));
 	await refuse('two-pool fill paying one B less on A → B', fillTx([f2, f3], h, { rewards: [undefined, rewardOutput(o3, { ...f3, out: f3.out - 1n })] }));
 	await refuse("two-pool fill with each order at the other's reward", fillTx([f2, f3], h, { rewardIndex: [3, 2] }));
-	await (await send(`fill both in one tx: 1,000,000 A → ${f2.out} nanoERG on ERG/A, 1,000,000 A → ${f3.out} B on A/B`, fillTx([f2, f3], h), filler)).block;
+	await (await sendFill((xs) => `fill both in one tx: 1,000,000 A → ${xs[0].out} nanoERG on ERG/A, 1,000,000 A → ${xs[1].out} B on A/B`, [o2, o3])).block;
 }
 
 // 3. B → A on A/B.
@@ -339,7 +360,7 @@ const [o4] = await createOrders('create an order (100,000 B → A)', [
 {
 	const f = await prepare(o4);
 	await refuse('fill paying one A less than the pool quote', fillTx([f], f.height, { rewards: [rewardOutput(o4, { ...f, out: f.out - 1n })] }));
-	await (await send(`fill 100,000 B → ${f.out} A on A/B`, fillTx([f], f.height), filler)).block;
+	await (await sendFill((xs) => `fill 100,000 B → ${xs[0].out} A on A/B`, [o4])).block;
 }
 
 log(`done: ${sent.length} transactions confirmed, ${refused} refused as expected`);

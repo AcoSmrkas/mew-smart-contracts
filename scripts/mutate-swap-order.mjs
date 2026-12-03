@@ -14,28 +14,35 @@ const N2T_HASH = 'f98a8e625ec8c5f8ca72a2be314c92134ddc9d6d0c1a6ccaa453787a3a5f87
 const T2T_HASH = '20abab25b548fc8ff06c6ae206fd6799c86eff0e48120aa81ef9a5ec9746e210';
 
 const mutations = [
-	['no side check', 'side != 0 &&', 'true &&'],
-	['no base > 0', '      base > 0L &&\n', ''],
-	['no reward address check', '      reward.propositionBytes == redeemer.propBytes &&\n', ''],
-	['no order id in the reward', '      reward.R4[Coll[Byte]].get == SELF.id &&\n', ''],
-	['no ERG kept check', '      reward.value.toBigInt >= ergKept &&\n', ''],
-	['no minOut', '      out >= minOut.toBigInt &&\n', ''],
-	['no fair price', '&&\n      fair\n', '\n'],
+	['no direction check', 'anyOf(Coll(sellsX, sellsY)),', 'true,'],
+	['no base > 0', '      base > 0L,\n', ''],
+	['no minOut > 0', '      minOut > 0L,\n', ''],
+	['no fee > 0', '      fee > 0,\n', ''],
+	['no fee <= 10000', '      fee <= 10000,\n', ''],
+	['no reward address check', '      reward.propositionBytes == redeemer.propBytes,\n', ''],
+	['no order id in the reward', '      reward.R4[Coll[Byte]].getOrElse(Coll[Byte]()) == SELF.id,\n', ''],
+	['no ERG kept check', '      reward.value.toBigInt >= ergKept,\n', ''],
+	['no minOut', '      out >= minOut.toBigInt,\n', ''],
+	['no fair price', ',\n      fair\n', '\n'],
 	['fair price one unit loose (>=)', '10000.toBigInt >\n', '10000.toBigInt >=\n'],
 	['ERG/token pool told by token count, not script', `poolHash == fromBase16("${N2T_HASH}")`, 'pool.tokens.size == 3'],
 	['token/token pool told by token count, not script', `poolHash == fromBase16("${T2T_HASH}")`, 'pool.tokens.size == 4'],
-	['token amount may differ from baseAmount', 'SELF.tokens.size == 1 && sold._2 == base', 'SELF.tokens.size == 1'],
-	['more than one token allowed', 'SELF.tokens.size == 1 && sold._2 == base', 'sold._2 == base'],
-	['ERG sold on any pool', 'if (n2t) 1 else 0', '1'],
-	['any token sold on a token/token pool', 'if (sold._1 == token2._1) 1 else if (sold._1 == y._1) 2 else 0', 'if (sold._1 == token2._1) 1 else 2'],
-	['any token sold on an ERG/token pool', 'if (sold._1 == y._1) 2 else 0', '2'],
-	['any token in the reward', 'else if (got._1 == outId) got._2.toBigInt', 'else if (true) got._2.toBigInt'],
-	['refund without the redeemer', '  } else {\n    redeemer\n  }', '  } else {\n    sigmaProp(true)\n  }'],
+	['pool NFT amount not checked', 'allOf(Coll(first._1 == poolNftId, first._2 == 1L))', 'first._1 == poolNftId'],
+	['pool must be input 0', 'val pool     = pools.getOrElse(0, SELF)', 'val pool     = INPUTS(0)'],
+	['token amount may differ from baseAmount', 'allOf(Coll(SELF.tokens.size == 1, sold._2 == base))', 'SELF.tokens.size == 1'],
+	['more than one token allowed', 'allOf(Coll(SELF.tokens.size == 1, sold._2 == base))', 'sold._2 == base'],
+	['ERG sold on any pool', 'allOf(Coll(n2t, ergIn))', 'ergIn'],
+	['X sold on a token/token pool not checked', 'allOf(Coll(t2tOk, tokenIn, sold._1 == token2._1))', 'allOf(Coll(t2tOk, tokenIn))'],
+	['Y sold not checked', 'tokenIn, sold._1 == y._1))', 'tokenIn))'],
+	['token/token pool with X == Y allowed', 'allOf(Coll(t2t, token2._1 != y._1))', 't2t'],
+	['ERG out on a token/token pool', 'val ergOut  = allOf(Coll(n2t, sellsY))', 'val ergOut  = sellsY'],
+	['reserves swapped', 'val reserveIn  = Coll(y._2, xAmount)(x1)', 'val reserveIn  = Coll(xAmount, y._2)(x1)'],
+	['any token in the reward', '(if (got._1 == outId) 1 else 0)', '(1)'],
 	['fees not taken from the ERG kept', 'exFee.toBigInt - maxMinerFee.toBigInt', '0.toBigInt'],
-	['ERG sold not taken from the ERG kept', '(if (ergIn) base else 0L)', '0L'],
-	['pool must be input 0', 'val pool  = pools.getOrElse(0, SELF)', 'val pool  = INPUTS(0)'],
-	['pool NFT amount not checked', 'first._1 == poolNftId && first._2 == 1L', 'first._1 == poolNftId'],
-	['token/token pool with X == Y allowed', 't2t && token2._1 != y._1', 't2t']
+	['ERG sold not taken from the ERG kept', 'Coll(0L, base)(if (ergIn) 1 else 0)', '0L'],
+	['refund without the redeemer', '  } else {\n    redeemer\n  }', '  } else {\n    sigmaProp(true)\n  }'],
+	// Same logic with a lazy &&: the compiler then moves the R5 read above the refund.
+	['lazy && in the fill branch', 'val t2tOk   = allOf(Coll(t2t, token2._1 != y._1))', 'val t2tOk   = t2t && token2._1 != y._1']
 ];
 
 let missed = 0;

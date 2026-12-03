@@ -275,6 +275,44 @@ describe('swap order: price', () => {
 		pass(c, fillOne(c, o));
 	});
 
+	it('refuses a pool whose fee is 0, negative or above 10000', () => {
+		for (const fee of [0, -9970, 10001]) {
+			const c = setup();
+			const p = n2tPool(c, { fee });
+			const o = order(c, { pool: p, sell: ERG_ID, base: 10n * ERG, minOut: 1n });
+			// Such a pool cannot swap, but its redeem rule takes 1 LP back with 1 nanoERG and 1 Y
+			// added. Bob pays the trader 1 Y (fee 0 or below, where any amount meets the quote) or
+			// the quote at fee 10001, from his own tokens.
+			c.bob.addBalance({ nanoergs: ERG, tokens: [{ tokenId: p.lp, amount: 10n }] });
+			const next = new OutputBuilder(p.x + 1n, p.tree)
+				.addTokens([
+					{ tokenId: p.nft, amount: 1n },
+					{ tokenId: p.lp, amount: MAX - 1_000_000n + 1n },
+					{ tokenId: p.yId, amount: p.y + 1n }
+				])
+				.setAdditionalRegisters({ R4: SInt(fee).toHex() })
+				.setCreationHeight(NOW);
+			const out = fee > 0 ? quote(p.x, p.y, o.base, BigInt(fee)) : 1n;
+			const bobBoxes = c.bob.utxos.toArray().map((box) => ({ box }));
+			fail(c, tx(c, [{ box: p.box, out: 0 }, { box: o.box, out: 1 }, ...bobBoxes], [next, reward(c, o, { out, buys: TOK_Y })]), [c.bob]);
+		}
+		const c = setup();
+		pass(c, fillOne(c, order(c, { pool: n2tPool(c), sell: ERG_ID, base: 10n * ERG })));
+	});
+
+	it('refuses minOut 0, which would let a zero quote take what is sold for nothing', () => {
+		const c = setup();
+		// 0.02 ERG against 10^12 Y: 5 Y is worth less than a nanoERG.
+		const p = n2tPool(c, { x: 20_000_000n, y: 10n ** 12n });
+		assert.equal(quote(p.y, p.x, 5n), 0n);
+		const zero = order(c, { pool: p, sell: TOK_Y, base: 5n, minOut: 0n });
+		fail(c, fillOne(c, zero, { next: successor(p, 0n, 5n), rewardOpts: { value: REWARD_ERG } }));
+		const negative = order(c, { pool: p, sell: TOK_Y, base: 5n, minOut: -1n });
+		fail(c, fillOne(c, negative, { next: successor(p, 0n, 5n), rewardOpts: { value: REWARD_ERG } }));
+		// With minOut 1 it waits for a pool that pays at least 1.
+		pass(c, fillOne(c, order(c, { pool: n2tPool(c, { nft: NFT_B, lp: LP_B }), sell: TOK_Y, base: 5_000n })));
+	});
+
 	it('refuses a fill below minOut even at the pool quote', () => {
 		const c = setup();
 		const p = n2tPool(c);
@@ -557,6 +595,42 @@ describe('swap order: refund', () => {
 			tx(c, [{ box: o.box, out }], [new OutputBuilder(o.value - MINER_FEE, c.bob.address).addTokens(o.box.assets)]);
 		fail(c, steal(undefined), [c.bob]);
 		fail(c, steal(0), [c.bob]);
+	});
+
+	it('refunds an order whatever R5-R8 hold, and never fills one they do not describe', () => {
+		const cases = {
+			'R5 to R8 missing': { R5: undefined },
+			'R5 an Int': { R5: SInt(1).toHex() },
+			'R6 an Int': { R6: SInt(1).toHex() },
+			'R7 a Coll[Byte]': { R7: SColl(SByte, 'aa').toHex() },
+			'R8 a Long': { R8: SLong(1n).toHex() },
+			'R8 empty': { R8: SColl(SLong, []).toHex() }
+		};
+		for (const [name, edit] of Object.entries(cases)) {
+			const c = setup();
+			const p = n2tPool(c);
+			const base = 10n * ERG;
+			const all = {
+				R4: SSigmaProp(SGroupElement(c.alice.key.publicKey)).toHex(),
+				R5: SColl(SByte, p.nft).toHex(),
+				R6: SLong(base).toHex(),
+				R7: SLong(1n).toHex(),
+				R8: SColl(SLong, [EX_FEE, MAX_MINER_FEE]).toHex(),
+				...edit
+			};
+			// Registers are dense: everything after a missing one is missing too.
+			const regs = {};
+			for (const k of ['R4', 'R5', 'R6', 'R7', 'R8']) {
+				if (all[k] === undefined) break;
+				regs[k] = all[k];
+			}
+			const party = c.chain.addParty(ORDER, 'odd-order');
+			party.addBalance({ nanoergs: base + EX_FEE + MAX_MINER_FEE + REWARD_ERG }, regs);
+			const o = { box: party.utxos.toArray()[0], pool: p, sell: ERG_ID, base, value: base + EX_FEE + MAX_MINER_FEE + REWARD_ERG };
+			assert.equal(run(c, refund(c, o), [c.alice]), true, `refund with ${name}`);
+			assert.equal(run(c, refund(c, o), [c.bob]), false, `refund by bob with ${name}`);
+			assert.equal(run(c, fillOne(c, o)), false, `fill with ${name}`);
+		}
 	});
 
 	it('refunds an order that can never be filled', () => {
