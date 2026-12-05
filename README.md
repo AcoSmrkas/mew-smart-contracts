@@ -92,3 +92,7 @@ test/*.test.mjs        mock-chain tests (npm test)
 ```
 
 Contributors: Luca
+
+## License
+
+MIT. See [LICENSE](LICENSE).

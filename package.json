@@ -2,6 +2,7 @@
   "name": "mew-smart-contracts",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "ErgoScript sources of the Mew Finance contracts, with a script that proves each one compiles to what is on chain.",
   "scripts": {
     "verify": "node scripts/verify.mjs",
