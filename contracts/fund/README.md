@@ -1,6 +1,6 @@
 # Mew Fund pledge
 
-All-or-nothing crowdfunding. Not deployed yet.
+All-or-nothing crowdfunding, used by [Mew Fund](https://fund.mewfinance.com).
 
 Each contribution is its own box at the campaign's address. If the pledges reach
 the goal, the creator is paid. If not, every backer takes their own boxes back.
