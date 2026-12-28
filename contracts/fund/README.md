@@ -89,3 +89,14 @@ them apart (one block between their ends is enough).
 npm test                              # the contract's rules, and what the apps use
 node scripts/mutate-fund-pledge.mjs   # weakens each rule, expects a test to fail
 ```
+
+[`testnet-fund-pledge.mjs`](../../scripts/testnet-fund-pledge.mjs) runs whole
+campaigns on testnet, in ERG and in a token: payouts by the creator and by anyone,
+refunds, both limits at the exact block, and 57 transactions the node has to
+refuse. Last run on 2026-12-28 (blocks 704981 to 704987), for example
+[`da3972a2`](https://testnet.ergoplatform.com/en/transactions/da3972a2465846b09b1893f4df6fdc67c68900c4f7fb868dc5c04945fbedc7a2)
+(the creator's payout),
+[`7472b791`](https://testnet.ergoplatform.com/en/transactions/7472b79161f54b0e4bd1b037e89d55de2658b05abb3551b4a53f9302ecce5913)
+(250 pledges paid out with no signature) and
+[`732975f7`](https://testnet.ergoplatform.com/en/transactions/732975f7012273c2a89f84cdaaf3f67792b2eb74b2ef59f380a76fa4c72f19fb)
+(a refund).
