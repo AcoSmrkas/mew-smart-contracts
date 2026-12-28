@@ -2,6 +2,7 @@
 // Apps copy or port this file. Boxes are EIP-12 / node style (R4 as hex); amounts are bigints:
 // nanoERG, or base units of the campaign's token.
 import { OutputBuilder, TransactionBuilder } from '@fleet-sdk/core';
+import { PAYOUT_BLOCKS } from './fund-pledge-tree.mjs';
 
 const FEE_DIVISOR = 20n; // 5%, taken at payout. The contract holds the same number.
 const MINER_FEE = 1_100_000n; // 0.0011 ERG
@@ -11,6 +12,11 @@ const MIN_FEE_ERG = 100_000n; // 0.0001 ERG; a node refuses a box with much less
 /** ERG a token pledge carries, so that even one pledge can fund its payout or refund. */
 export const TOKEN_PLEDGE_ERG = 5_000_000n; // 0.005 ERG
 const MIN_SHARE = 400n; // a pledge counts from 1/400 of the goal
+/**
+ * Anyone can spend a box this many blocks old (about four years) as storage rent, and then its
+ * script does not run. The sender dates a box, so one that old can turn up at a new campaign.
+ */
+export const RENT_BLOCKS = 1_051_200;
 /**
  * The most pledges one payout spends: twice what any goal can need, so that every pledge can be
  * paid out once the goal is met (payoutGroups). A node's mempool takes this many with room to spare.
@@ -59,9 +65,14 @@ export const leastPledge = (goal) => (goal + MIN_SHARE - 1n) / MIN_SHARE;
 
 /**
  * Whether a box counts: for the amount raised, for a payout, and in an app's own log. Tiny pledges
- * don't, or thousands of them, which cost next to nothing, could get in the way of a payout.
+ * don't, or thousands of them, which cost next to nothing, could get in the way of a payout. Nor
+ * do pledges that reach RENT_BLOCKS by the last payout block: a payout can't have one as its first
+ * input, and anyone could spend it before the payout. `end` is the campaign's last block.
  */
-export const counts = (box, { tokenId, goal }) => isPledge(box, tokenId) && pledged(box, tokenId) >= leastPledge(goal);
+export const counts = (box, { tokenId, goal, end }) =>
+	isPledge(box, tokenId) &&
+	pledged(box, tokenId) >= leastPledge(goal) &&
+	box.creationHeight > end + PAYOUT_BLOCKS - RENT_BLOCKS;
 
 /**
  * Which pledges to pay out together: all that count, in as few groups of at most MAX_PLEDGES as
@@ -69,9 +80,9 @@ export const counts = (box, { tokenId, goal }) => isPledge(box, tokenId) && pled
  * have fewer than 400 pledges and, being the poorest, would have kept the others to 400 at most,
  * and that many fit in fewer groups.
  */
-export function payoutGroups(boxes, { tokenId, goal }) {
+export function payoutGroups(boxes, { tokenId, goal, end }) {
 	const pledges = boxes
-		.filter((box) => counts(box, { tokenId, goal }))
+		.filter((box) => counts(box, { tokenId, goal, end }))
 		.map((box) => ({ box, amount: pledged(box, tokenId) }))
 		.sort((a, b) => (a.amount === b.amount ? 0 : a.amount < b.amount ? 1 : -1));
 	const groups = Array.from({ length: Math.ceil(pledges.length / MAX_PLEDGES) }, () => ({ boxes: [], total: 0n }));

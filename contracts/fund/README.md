@@ -72,6 +72,11 @@ them apart (one block between their ends is enough).
 - Only `INPUTS(0)` runs the full check. Every other pledge checks that
   `INPUTS(0)` is a pledge of the same campaign, so the cost grows linearly:
   about 3,000 per pledge, and a mainnet node's mempool takes up to 4,900,000.
+- `INPUTS(0)` must be less than 1,051,200 blocks old (about four years), going by
+  its creation height. From then on anyone can spend a box as storage rent, and its
+  script does not run, so the other pledges can't rely on it. Whoever makes a box
+  picks its creation height, down to that of the newest coin they make it from, so one
+  that old can turn up at a new campaign.
 
 **Refund**, after `_payoutEnd`: the backer whose key is in R4.
 
@@ -88,6 +93,9 @@ them apart (one block between their ends is enough).
   (`counts`): thousands of tiny ones, which cost next to nothing, could otherwise get
   in the way of a payout. They put up to 800 pledges in one payout, so once the goal
   is met every pledge that counts can be paid out. Smaller ones go back to their backers.
+- They don't count a pledge either that will be old enough for storage rent by
+  `_payoutEnd`. Wallets date a box the block it is made, so only one made by hand can be.
+  Its backer can take it back after `_payoutEnd`, less the rent if someone has collected it.
 - The contract can't tell when a pledge was made. One sent after the end still
   counts until `_payoutEnd`.
 - One funding asset per campaign. The contract does not protect other tokens in
@@ -105,11 +113,12 @@ node scripts/mutate-fund-pledge.mjs   # weakens each rule, expects a test to fai
 campaigns on testnet, in ERG and in a token: payouts by the creator and by anyone,
 refunds, both limits at the exact block, and 58 transactions the node has to
 refuse. It also measures what a pledge costs a node in a payout: 800 of them cost
-at most 2.5 million on mainnet, about half of what a mempool takes. Last run on
-2026-12-28 (from block 705002), for example
-[`4388e0a4`](https://testnet.ergoplatform.com/en/transactions/4388e0a4fff0f7ab88cac77361acde7efe9b7ec33bf1a20122a1ed3eb313d61b)
+about 2.5 million on mainnet, half of what a mempool takes. Last run on
+2026-12-28 (from block 705098), for example
+[`b8451433`](https://testnet.ergoplatform.com/en/transactions/b845143343a13d4ae230e9726f4fcf89655bee1be75b0874de3d940bd2858c0a)
 (the creator's payout),
-[`5c1018c0`](https://testnet.ergoplatform.com/en/transactions/5c1018c01a44083258544badaf38b17a30628d6f8f6e855dbced8d8458e94b08)
+[`5a4ef7f8`](https://testnet.ergoplatform.com/en/transactions/5a4ef7f84a492904b9a1040939d74479fd03fdac87fc4f34ba4dee0e2f86125c)
 (250 pledges paid out with no signature) and
-[`48b2f931`](https://testnet.ergoplatform.com/en/transactions/48b2f931198b313907e1f2e3339bb634e8b560dd8a778c3f29f3d8e173a00e73)
-(a refund).
+[`b391966e`](https://testnet.ergoplatform.com/en/transactions/b391966e47ee34995c11e2030d7ea0dd60e17f859258b37b0645034bb41a3c0a)
+(a refund). Testnet has fewer than 1,051,200 blocks, so the rule about the age of
+`INPUTS(0)` is tested on the mock chain only.

@@ -34,7 +34,10 @@ const mutations = [
 	["creator's day one block long", 'HEIGHT > _soloEnd', 'HEIGHT > _soloEnd + 1'],
 	['payout one block short', 'HEIGHT <= _payoutEnd', 'HEIGHT < _payoutEnd'],
 	['payout one block long', 'HEIGHT <= _payoutEnd', 'HEIGHT <= _payoutEnd + 1'],
-	['pledges do not check the first input', 'sigmaProp(INPUTS(0).propositionBytes == SELF.propositionBytes)', 'sigmaProp(true)'],
+	['pledges do not check the first input', 'first.propositionBytes == SELF.propositionBytes &&\n        ', ''],
+	['pledges follow one old enough for storage rent', ' &&\n        first.creationInfo._1 > HEIGHT - 1051200', ''],
+	['its age one block loose', '> HEIGHT - 1051200', '>= HEIGHT - 1051200'],
+	['its age one block strict', '> HEIGHT - 1051200', '> HEIGHT - 1051199'],
 	['anyone can take a refund', 'SELF.R4[SigmaProp].get', 'sigmaProp(true)'],
 	['the creator can take a refund', 'SELF.R4[SigmaProp].get', 'SELF.R4[SigmaProp].get || _creator']
 ];

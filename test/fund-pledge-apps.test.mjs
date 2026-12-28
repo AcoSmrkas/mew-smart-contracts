@@ -25,8 +25,9 @@ import { compilePledge } from '../scripts/fund-pledge.mjs';
 
 const ERG = 1_000_000_000n;
 const TOKEN = 'cc'.repeat(32);
-const NOW = 1_000_000;
+const NOW = 2_000_000;
 const END = NOW + 5_000;
+const RENT_BLOCKS = 1_051_200; // a box this old can be spent as storage rent (about 4 years)
 // What a mainnet node takes into its mempool: maxTransactionCost and maxTransactionSize.
 const NODE_LIMITS = { ...BLOCKCHAIN_PARAMETERS, maxBlockCost: 4_900_000, outputCost: 298 };
 const MAX_TX_SIZE = 98_304;
@@ -169,6 +170,23 @@ describe('a campaign run by an app', () => {
 	}
 });
 
+describe('a pledge dated long ago', () => {
+	it('is left out of the payout, which it would block as the first input', () => {
+		const c = setup();
+		pledgeFrom(c, c.alice, 60n * ERG);
+		pledgeFrom(c, c.bob, 45n * ERG);
+		// The largest, so it would go first.
+		const R4 = '08cd' + keyOf(c.alice);
+		c.campaign.addUTxOs({ value: 90n * ERG, assets: [], ergoTree: c.tree, creationHeight: NOW - RENT_BLOCKS, additionalRegisters: { R4 } });
+		const all = c.campaign.utxos.toArray().sort((a, b) => a.creationHeight - b.creationHeight);
+		assert.equal(run(c, payout(c, all), [c.creator]), false);
+
+		const groups = payoutGroups(all, { tokenId: null, goal: c.goal, end: END });
+		assert.deepEqual(groups.map((g) => g.map((b) => b.value)), [[60n * ERG, 45n * ERG]]);
+		assert.equal(run(c, payout(c, groups[0]), [c.creator]), true);
+	});
+});
+
 describe("the backer's fee", () => {
 	it('is 1% on top of the pledge, rounded up', () => {
 		assert.equal(backerFee({ amount: 60n * ERG }), (60n * ERG) / 100n);
@@ -208,46 +226,55 @@ describe('isPledge', () => {
 
 describe('counts', () => {
 	const R4 = '08cd' + '02'.repeat(33);
-	const erg = (value) => ({ value, assets: [], additionalRegisters: { R4 } });
-	const token = (amount) => ({ value: 5_000_000n, assets: [{ tokenId: TOKEN, amount }], additionalRegisters: { R4 } });
+	const erg = (value, creationHeight = NOW) => ({ value, assets: [], creationHeight, additionalRegisters: { R4 } });
+	const token = (amount) => ({ value: 5_000_000n, assets: [{ tokenId: TOKEN, amount }], creationHeight: NOW, additionalRegisters: { R4 } });
 
 	it('takes a pledge from 1/400 of the goal, rounded up', () => {
 		assert.equal(leastPledge(100n * ERG), ERG / 4n);
 		assert.equal(leastPledge(799n), 2n);
 		assert.equal(leastPledge(1n), 1n);
-		assert.equal(counts(erg(ERG / 4n), { tokenId: null, goal: 100n * ERG }), true);
-		assert.equal(counts(erg(ERG / 4n - 1n), { tokenId: null, goal: 100n * ERG }), false);
-		assert.equal(counts(token(2n), { tokenId: TOKEN, goal: 799n }), true);
-		assert.equal(counts(token('2'), { tokenId: TOKEN, goal: 799n }), true, 'amounts as strings');
-		assert.equal(counts(token(1n), { tokenId: TOKEN, goal: 799n }), false);
+		assert.equal(counts(erg(ERG / 4n), { tokenId: null, goal: 100n * ERG, end: END }), true);
+		assert.equal(counts(erg(ERG / 4n - 1n), { tokenId: null, goal: 100n * ERG, end: END }), false);
+		assert.equal(counts(token(2n), { tokenId: TOKEN, goal: 799n, end: END }), true);
+		assert.equal(counts(token('2'), { tokenId: TOKEN, goal: 799n, end: END }), true, 'amounts as strings');
+		assert.equal(counts(token(1n), { tokenId: TOKEN, goal: 799n, end: END }), false);
+	});
+
+	it('takes only pledges that stay too young for storage rent until the last payout block', () => {
+		const rule = { tokenId: null, goal: ERG, end: END };
+		const tooOld = END + PAYOUT_BLOCKS - RENT_BLOCKS; // RENT_BLOCKS old in that block
+		assert.equal(counts(erg(ERG, tooOld), rule), false);
+		assert.equal(counts(erg(ERG, tooOld + 1), rule), true);
+		assert.equal(counts({ ...erg(ERG), creationHeight: undefined }, rule), false, 'no height');
+		assert.equal(counts(erg(ERG), { tokenId: null, goal: ERG }), false, 'no end');
 	});
 
 	it('takes only pledges', () => {
-		assert.equal(counts({ ...erg(ERG), additionalRegisters: {} }, { tokenId: null, goal: ERG }), false);
-		assert.equal(counts(erg(ERG), { tokenId: TOKEN, goal: 100n }), false);
+		assert.equal(counts({ ...erg(ERG), additionalRegisters: {} }, { tokenId: null, goal: ERG, end: END }), false);
+		assert.equal(counts(erg(ERG), { tokenId: TOKEN, goal: 100n, end: END }), false);
 	});
 });
 
 describe('payoutGroups', () => {
 	const R4 = '08cd' + '02'.repeat(33);
-	const boxes = (n, value) => Array.from({ length: n }, (_, i) => ({ boxId: String(i), value, assets: [], additionalRegisters: { R4 } }));
+	const boxes = (n, value) => Array.from({ length: n }, (_, i) => ({ boxId: String(i), value, assets: [], creationHeight: NOW, additionalRegisters: { R4 } }));
 	const total = (g) => g.reduce((a, b) => a + b.value, 0n);
 
 	it('is empty below the goal', () => {
-		assert.deepEqual(payoutGroups(boxes(9, ERG), { tokenId: null, goal: 10n * ERG }), []);
-		assert.deepEqual(payoutGroups([], { tokenId: null, goal: 1n }), []);
+		assert.deepEqual(payoutGroups(boxes(9, ERG), { tokenId: null, goal: 10n * ERG, end: END }), []);
+		assert.deepEqual(payoutGroups([], { tokenId: null, goal: 1n, end: END }), []);
 	});
 
 	it('is one payout of everything up to the limit', () => {
 		const all = boxes(MAX_PLEDGES, ERG);
-		const groups = payoutGroups(all, { tokenId: null, goal: 10n * ERG });
+		const groups = payoutGroups(all, { tokenId: null, goal: 10n * ERG, end: END });
 		assert.equal(groups.length, 1);
 		assert.equal(groups[0].length, MAX_PLEDGES);
 	});
 
 	it('splits more pledges into payouts that each reach the goal', () => {
 		const all = [...boxes(MAX_PLEDGES, ERG), { ...boxes(1, 50n * ERG)[0], boxId: 'big' }];
-		const groups = payoutGroups(all, { tokenId: null, goal: 100n * ERG });
+		const groups = payoutGroups(all, { tokenId: null, goal: 100n * ERG, end: END });
 		assert.equal(groups.length, 2);
 		assert.equal(new Set(groups.flat().map((b) => b.boxId)).size, MAX_PLEDGES + 1);
 		for (const g of groups) assert.ok(total(g) >= 100n * ERG && g.length <= MAX_PLEDGES);
@@ -255,7 +282,7 @@ describe('payoutGroups', () => {
 
 	it('pays out 799 of the smallest pledges at once', () => {
 		// Almost two goals: the pledges past the first 400 can't reach it again on their own.
-		const groups = payoutGroups(boxes(799, ERG / 4n), { tokenId: null, goal: 100n * ERG });
+		const groups = payoutGroups(boxes(799, ERG / 4n), { tokenId: null, goal: 100n * ERG, end: END });
 		assert.deepEqual(groups.map((g) => g.length), [799]);
 	});
 
@@ -273,7 +300,7 @@ describe('payoutGroups', () => {
 		for (const size of sizes) {
 			for (const n of [400, 401, 799, 800, 801, 1_000, 1_600, 1_601, 2_399, 5_000]) {
 				const all = Array.from({ length: n }, (_, i) => ({ ...boxes(1, size(i))[0], boxId: String(i) }));
-				const groups = payoutGroups(all, { tokenId: null, goal });
+				const groups = payoutGroups(all, { tokenId: null, goal, end: END });
 				assert.equal(new Set(groups.flat().map((b) => b.boxId)).size, n, `${n} pledges`);
 				for (const g of groups) assert.ok(total(g) >= goal && g.length <= MAX_PLEDGES);
 			}
@@ -283,15 +310,15 @@ describe('payoutGroups', () => {
 	it('is not put off by thousands of tiny pledges', () => {
 		const tiny = boxes(3_000, 200_000n).map((b) => ({ ...b, boxId: 'tiny' + b.boxId }));
 		const real = boxes(10, 11n * ERG);
-		const groups = payoutGroups([...tiny, ...real], { tokenId: null, goal: 100n * ERG });
+		const groups = payoutGroups([...tiny, ...real], { tokenId: null, goal: 100n * ERG, end: END });
 		assert.deepEqual(groups.map((g) => g.map((b) => b.boxId).sort()), [real.map((b) => b.boxId)]);
-		assert.deepEqual(payoutGroups(tiny, { tokenId: null, goal: 100n * ERG }), []);
+		assert.deepEqual(payoutGroups(tiny, { tokenId: null, goal: 100n * ERG, end: END }), []);
 	});
 
 	it('leaves out boxes that are not pledges', () => {
 		const odd = { ...boxes(1, 1_000n * ERG)[0], boxId: 'odd', assets: [{ tokenId: TOKEN, amount: 1n }] };
-		assert.deepEqual(payoutGroups([odd], { tokenId: null, goal: ERG }), []);
-		const groups = payoutGroups([odd, ...boxes(2, ERG)], { tokenId: null, goal: ERG });
+		assert.deepEqual(payoutGroups([odd], { tokenId: null, goal: ERG, end: END }), []);
+		const groups = payoutGroups([odd, ...boxes(2, ERG)], { tokenId: null, goal: ERG, end: END });
 		assert.deepEqual(groups.map((g) => g.map((b) => b.boxId)), [['0', '1']]);
 	});
 });

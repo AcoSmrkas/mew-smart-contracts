@@ -14,13 +14,14 @@ import { compilePledge, TX_FEE_ALLOWANCE } from '../scripts/fund-pledge.mjs';
 const ERG = 1_000_000_000n;
 const TOKEN = 'cc'.repeat(32);
 const OTHER_TOKEN = 'dd'.repeat(32);
-const NOW = 1_000_000;
+const NOW = 2_000_000;
 const END = NOW + 5_000; // the campaign's last block
 const SOLO_END = END + SOLO_BLOCKS; // until then only the creator can pay out
 const PAYOUT_END = END + PAYOUT_BLOCKS; // until then anyone can; refunds start after it
 const MINER_FEE = RECOMMENDED_MIN_FEE_VALUE; // 0.0011 ERG
 const MIN_BOX = SAFE_MIN_BOX_VALUE; // 0.001 ERG
 const TOKEN_PLEDGE_ERG = 5_000_000n; // the ERG a token pledge carries
+const RENT_BLOCKS = 1_051_200; // a box this old can be spent as storage rent (about 4 years)
 // The script sees HEIGHT = chain.height + 1 (the block the transaction lands in).
 const atHeight = (c, h) => c.chain.jumpTo(h - 1);
 
@@ -336,6 +337,49 @@ for (const { name, height, signers } of WINDOWS) {
 		it("rejects taking the pledges' ERG beyond the allowance", () => {
 			const edit = (t) => divertErg(t, 0, TX_FEE_ALLOWANCE - MINER_FEE + 1n, c.mallory);
 			expectOnlyEditFails(c, payout(c), edit, signers(c));
+		});
+	});
+}
+
+// A node lets anyone spend a box that is RENT_BLOCKS old as storage rent, and then its script does
+// not run. The sender dates a box, so one that old can turn up at a new campaign. The first pledge
+// checks the payout for all of them, so the others must not follow one that may have checked nothing.
+// The mock chain has no storage rent: here the old pledge does check the payout, and agrees.
+for (const { name, height, signers } of WINDOWS) {
+	describe(`the age of the first pledge, ${name}`, () => {
+		/** Pledges of 60 ERG for a goal of 100, each `age` blocks old in the block of the payout. */
+		const campaignWith = (...ages) => {
+			const c = setup();
+			atHeight(c, height);
+			for (const age of ages) {
+				c.campaign.addUTxOs({
+					value: 60n * ERG,
+					assets: [],
+					ergoTree: c.campaign.ergoTree,
+					creationHeight: height - age,
+					additionalRegisters: backerR4(c.alice)
+				});
+			}
+			return c;
+		};
+		/** The pledges, the oldest first. */
+		const oldestFirst = (c) => c.campaign.utxos.toArray().sort((a, b) => a.creationHeight - b.creationHeight);
+
+		it('no pledge follows one that is old enough for storage rent', () => {
+			const c = campaignWith(RENT_BLOCKS, 10);
+			const [old, young] = oldestFirst(c);
+			const tx = payout(c, [old, young]);
+			assert.equal(tx.inputs[0].boxId, old.boxId);
+			assert.equal(run(c, tx, signers(c)), false);
+			// The same two pay out with the young one first.
+			assert.equal(run(c, payout(c, [young, old]), signers(c)), true);
+		});
+
+		it('one block younger can go first', () => {
+			const c = campaignWith(RENT_BLOCKS - 1, 10);
+			const tx = payout(c, oldestFirst(c));
+			assert.equal(tx.inputs[0].creationHeight, height - RENT_BLOCKS + 1);
+			assert.equal(run(c, tx, signers(c)), true);
 		});
 	});
 }
