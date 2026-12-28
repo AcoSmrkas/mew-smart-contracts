@@ -37,11 +37,18 @@ address; ERG campaigns share one template and token campaigns share another.
 | `_goal` | in nanoERG or token base units |
 | `_soloEnd` | the campaign's end + 720: until then only the creator can pay out |
 | `_payoutEnd` | the campaign's end + 2,160: the last block for a payout |
-| `_feeDivisor` | fee = raised / divisor (100 = 1%) |
+| `_feeDivisor` | fee = raised / divisor (20 = 5%) |
 | `_txFee` | most nanoERG a payout may leave for the miner (0.005 ERG) |
 
 Two campaigns with the same settings have the same address, so an app must keep
 them apart (one block between their ends is enough).
+
+## Fees
+
+- **5% at payout**, in the contract: `OUTPUTS(1)`, taken from what was raised.
+- **1% on top of each pledge**, added by our apps: a box to the fee address in the
+  same transaction (`backerFeeOutput`). The contract doesn't know about it, and
+  a backer who takes a pledge back doesn't get it back.
 
 ## Pledge box
 

@@ -3,9 +3,11 @@
 // nanoERG, or base units of the campaign's token.
 import { OutputBuilder, TransactionBuilder } from '@fleet-sdk/core';
 
-const FEE_DIVISOR = 100n; // 1%
+const FEE_DIVISOR = 20n; // 5%, taken at payout. The contract holds the same number.
 const MINER_FEE = 1_100_000n; // 0.0011 ERG
-const FEE_BOX_ERG = 1_000_000n; // ERG in the fee box of a token campaign
+const FEE_BOX_ERG = 1_000_000n; // ERG in a fee box that holds a token
+const BACKER_FEE_DIVISOR = 100n; // 1%, paid on top of a pledge
+const MIN_FEE_ERG = 100_000n; // 0.0001 ERG; a node refuses a box with much less
 /** ERG a token pledge carries, so that even one pledge can fund its payout or refund. */
 export const TOKEN_PLEDGE_ERG = 5_000_000n; // 0.005 ERG
 /** The most pledges one payout spends. A node's mempool takes this many with room to spare. */
@@ -20,6 +22,22 @@ export function pledgeOutput({ ergoTree, tokenId, amount, backerKey }) {
 	const output = new OutputBuilder(tokenId ? TOKEN_PLEDGE_ERG : amount, ergoTree);
 	if (tokenId) output.addTokens({ tokenId, amount });
 	return output.setAdditionalRegisters({ R4: '08cd' + backerKey });
+}
+
+/** What a backer pays Mew on top of a pledge: 1%, rounded up. */
+export function backerFee({ tokenId, amount }) {
+	const fee = (amount + BACKER_FEE_DIVISOR - 1n) / BACKER_FEE_DIVISOR;
+	return tokenId || fee > MIN_FEE_ERG ? fee : MIN_FEE_ERG;
+}
+
+/**
+ * The output that pays it, next to the pledge in the same transaction. The contract knows nothing
+ * about it: it goes straight to Mew, and a backer who takes a pledge back doesn't get it back.
+ */
+export function backerFeeOutput({ tokenId, amount, feeAddress }) {
+	const fee = backerFee({ tokenId, amount });
+	const output = new OutputBuilder(tokenId ? FEE_BOX_ERG : fee, feeAddress);
+	return tokenId ? output.addTokens({ tokenId, amount: fee }) : output;
 }
 
 /**

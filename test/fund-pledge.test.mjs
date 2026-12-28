@@ -60,7 +60,7 @@ const balanceOf = (party, id) => party.balance.tokens.find((t) => t.tokenId === 
 function payout(c, boxes = c.campaign.utxos.toArray()) {
 	const ergIn = sum(boxes.map((b) => BigInt(b.value)));
 	const raised = c.tokenId ? sum(boxes.map((b) => tokenAmount(b, c.tokenId))) : ergIn;
-	const fee = raised / 100n;
+	const fee = raised / 20n;
 	const toCreator = new OutputBuilder(
 		c.tokenId ? ergIn - MINER_FEE - MIN_BOX : raised - fee - MINER_FEE,
 		c.creator.address.encode()
@@ -173,12 +173,12 @@ for (const { name, height, signers } of WINDOWS) {
 			c = campaignWith(60n * ERG, 45n * ERG);
 		});
 
-		it('pays the creator everything but 1%, which goes to the fee address', () => {
+		it('pays the creator everything but 5%, which goes to the fee address', () => {
 			const tx = payout(c);
 			assert.equal(tx.outputs.length, 3); // creator, fee, miner
 			assert.equal(run(c, tx, signers(c)), true);
-			assert.equal(c.creator.balance.nanoergs, 10_000n * ERG + 105n * ERG - (105n * ERG) / 100n - MINER_FEE);
-			assert.equal(c.fee.balance.nanoergs, (105n * ERG) / 100n);
+			assert.equal(c.creator.balance.nanoergs, 10_000n * ERG + 105n * ERG - (105n * ERG) / 20n - MINER_FEE);
+			assert.equal(c.fee.balance.nanoergs, (105n * ERG) / 20n);
 			assert.equal(c.campaign.utxos.length, 0);
 		});
 
@@ -296,10 +296,10 @@ for (const { name, height, signers } of WINDOWS) {
 			c = campaignWith(700_000n, 400_000n);
 		});
 
-		it('pays the token to the creator and 1% to the fee address', () => {
+		it('pays the token to the creator and 5% to the fee address', () => {
 			assert.equal(run(c, payout(c), signers(c)), true);
-			assert.equal(balanceOf(c.creator, TOKEN), 10n ** 15n + 1_089_000n);
-			assert.equal(balanceOf(c.fee, TOKEN), 11_000n);
+			assert.equal(balanceOf(c.creator, TOKEN), 10n ** 15n + 1_045_000n);
+			assert.equal(balanceOf(c.fee, TOKEN), 55_000n);
 			assert.equal(c.fee.balance.nanoergs, MIN_BOX);
 		});
 

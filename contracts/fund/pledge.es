@@ -11,7 +11,7 @@
   //   _goal         Long        nanoERG, or token base units
   //   _soloEnd      Int         last height at which only the creator can pay out
   //   _payoutEnd    Int         last height at which the campaign can be paid out
-  //   _feeDivisor   Long        fee = raised / _feeDivisor (100 = 1%)
+  //   _feeDivisor   Long        fee = raised / _feeDivisor (20 = 5%)
   //   _txFee        Long        most nanoERG a payout may leave for the miner
   //
   // Pledge box: R4 = the backer's SigmaProp. For a token campaign the box

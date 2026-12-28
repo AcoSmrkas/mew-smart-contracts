@@ -9,7 +9,16 @@ import { hex } from '@fleet-sdk/crypto';
 import { BLOCKCHAIN_PARAMETERS, MockChain } from '@fleet-sdk/mock-chain';
 import { SGroupElement, SSigmaProp } from '@fleet-sdk/serializer';
 import { MAX_END, PAYOUT_BLOCKS, pledgeTree, SOLO_BLOCKS } from '../scripts/fund-pledge-tree.mjs';
-import { isPledge, MAX_PLEDGES, payoutGroups, payoutTx, pledgeOutput, refundTx } from '../scripts/fund-pledge-tx.mjs';
+import {
+	backerFee,
+	backerFeeOutput,
+	isPledge,
+	MAX_PLEDGES,
+	payoutGroups,
+	payoutTx,
+	pledgeOutput,
+	refundTx
+} from '../scripts/fund-pledge-tx.mjs';
 import { compilePledge } from '../scripts/fund-pledge.mjs';
 
 const ERG = 1_000_000_000n;
@@ -46,11 +55,14 @@ const run = (c, tx, signers = []) => c.chain.execute(tx, { signers, throw: false
 const keyOf = (party) => hex.encode(party.key.publicKey);
 const balanceOf = (party, id) => party.balance.tokens.find((t) => t.tokenId === id)?.amount ?? 0n;
 
-/** A pledge as an app makes it: a normal wallet transaction with one pledgeOutput. */
+/** A pledge as an app makes it: a normal wallet transaction with the pledge and the backer's fee. */
 function pledgeFrom(c, who, amount) {
 	const tx = new TransactionBuilder(c.chain.height)
 		.from(who.utxos.toArray())
-		.to(pledgeOutput({ ergoTree: c.tree, tokenId: c.tokenId, amount, backerKey: keyOf(who) }))
+		.to([
+			pledgeOutput({ ergoTree: c.tree, tokenId: c.tokenId, amount, backerKey: keyOf(who) }),
+			backerFeeOutput({ tokenId: c.tokenId, amount, feeAddress: c.params.feeAddress })
+		])
 		.sendChangeTo(who.address.encode())
 		.payFee(1_100_000n)
 		.build()
@@ -120,18 +132,21 @@ describe('a campaign run by an app', () => {
 			pledgeFrom(c, c.alice, 60n * unit);
 			pledgeFrom(c, c.bob, 45n * unit);
 			assert.ok(c.campaign.utxos.toArray().every((b) => isPledge(b, tokenId)));
+			// The campaign holds the whole pledges; Mew has 1% on top of each.
+			assert.equal(tokenId ? balanceOf(c.campaign, TOKEN) : c.campaign.balance.nanoergs, 105n * unit);
+			assert.equal(tokenId ? balanceOf(c.fee, TOKEN) : c.fee.balance.nanoergs, tokenId ? 2n : (105n * ERG) / 100n);
 			assert.equal(run(c, payout(c), [c.creator]), true);
 			assert.equal(c.campaign.utxos.length, 0);
 			if (tokenId) {
-				assert.equal(balanceOf(c.creator, TOKEN), 104n); // 105 less 1%, rounded down
-				assert.equal(balanceOf(c.fee, TOKEN), 1n);
+				assert.equal(balanceOf(c.creator, TOKEN), 100n); // 105 less 5%, rounded down
+				assert.equal(balanceOf(c.fee, TOKEN), 2n + 5n);
 			} else {
-				assert.equal(c.creator.balance.nanoergs, 105n * ERG - (105n * ERG) / 100n - 1_100_000n);
-				assert.equal(c.fee.balance.nanoergs, (105n * ERG) / 100n);
+				assert.equal(c.creator.balance.nanoergs, 105n * ERG - (105n * ERG) / 20n - 1_100_000n);
+				assert.equal(c.fee.balance.nanoergs, (105n * ERG) / 100n + (105n * ERG) / 20n);
 			}
 		});
 
-		it(`${kind}: pledges, then each backer takes their own back`, () => {
+		it(`${kind}: pledges, then each backer takes their own back, without the 1%`, () => {
 			const c = setup({ tokenId, goal: 1_000n * unit });
 			const before = [c.alice.balance.nanoergs, balanceOf(c.alice, TOKEN)];
 			pledgeFrom(c, c.alice, 30n * unit);
@@ -142,10 +157,32 @@ describe('a campaign run by an app', () => {
 			assert.equal(mine.length, 2);
 			const tx = refundTx({ boxes: mine, height: c.chain.height, address: c.alice.address.encode() });
 			assert.equal(run(c, tx, [c.alice]), true);
-			assert.deepEqual([c.alice.balance.nanoergs, balanceOf(c.alice, TOKEN)], [before[0] - 3n * 1_100_000n, before[1]]);
+			const paid = tokenId ? [2n * 1_000_000n, 2n] : [(42n * ERG) / 100n, 0n]; // to Mew, in ERG and token
+			assert.deepEqual(
+				[c.alice.balance.nanoergs, balanceOf(c.alice, TOKEN)],
+				[before[0] - 3n * 1_100_000n - paid[0], before[1] - paid[1]]
+			);
 			assert.equal(c.campaign.utxos.length, 1);
 		});
 	}
+});
+
+describe("the backer's fee", () => {
+	it('is 1% on top of the pledge, rounded up', () => {
+		assert.equal(backerFee({ amount: 60n * ERG }), (60n * ERG) / 100n);
+		assert.equal(backerFee({ amount: 1_234_567_801n }), 12_345_679n);
+		assert.equal(backerFee({ tokenId: TOKEN, amount: 100n }), 1n);
+		assert.equal(backerFee({ tokenId: TOKEN, amount: 101n }), 2n);
+	});
+
+	it('is never less ERG than a node lets a box hold', () => {
+		const amount = 2_500_000n; // the smallest pledge there can be: 1/400 of the smallest goal
+		const fee = backerFee({ amount });
+		assert.equal(fee, 100_000n);
+		const output = backerFeeOutput({ amount, feeAddress: setup().params.feeAddress }).setCreationHeight(NOW);
+		assert.equal(output.value, fee);
+		assert.ok(fee >= 360n * BigInt(output.estimateSize(fee)), '360 nanoERG per byte');
+	});
 });
 
 describe('isPledge', () => {

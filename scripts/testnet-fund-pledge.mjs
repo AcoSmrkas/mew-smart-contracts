@@ -2,6 +2,7 @@
 // campaigns in every stage. A campaign's stages count from its end, so a campaign whose end is
 // in the past starts out in the stage to test, and the run takes a few blocks, not days.
 //
+// - pledges as an app does, with the backer's fee next to each pledge
 // - pays out as the creator, before the end and on the creator's day
 // - pays out with no signature once anyone can, also 250 pledges at once
 // - gives pledges back after a failed campaign
@@ -25,7 +26,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { PAYOUT_BLOCKS, pledgeTree, SOLO_BLOCKS } from './fund-pledge-tree.mjs';
-import { payoutTx, pledgeOutput, refundTx } from './fund-pledge-tx.mjs';
+import { backerFee, backerFeeOutput, payoutTx, pledgeOutput, refundTx } from './fund-pledge-tx.mjs';
 
 const [DIR, libDir] = process.argv.slice(2);
 if (!DIR || !libDir) throw new Error('usage: testnet-fund-pledge.mjs <state-dir> <dir-with-ergo-lib-0.28>');
@@ -198,12 +199,13 @@ const campaign = (name, { end, goal, tokenId = null }) => ({
 	ergoTree: pledgeTree({ creatorKey: creator.key, feeTree: mewFee.ergoTree, tokenId, goal, end })
 });
 const outputOf = (c, who, amount) => pledgeOutput({ ergoTree: c.ergoTree, tokenId: c.tokenId, amount, backerKey: who.key });
-/** Pledges paid from the payer's box; returns the pledge boxes per campaign and the change box. */
-async function pledge(label, from, plan) {
+const feeOf = ([c, , amount]) => backerFeeOutput({ tokenId: c.tokenId, amount, feeAddress: mewFee.address });
+/** Pledges paid from the payer's box; returns the pledge boxes per campaign, the fee boxes and the change. */
+async function pledge(label, from, plan, { fees = true } = {}) {
 	const height = await tip();
 	const tx = new TransactionBuilder(height)
 		.from(from)
-		.to(plan.map(([c, who, amount]) => outputOf(c, who, amount)))
+		.to([...plan.map(([c, who, amount]) => outputOf(c, who, amount)), ...(fees ? plan.map(feeOf) : [])])
 		.sendChangeTo(payer.address)
 		.payFee(MINER_FEE)
 		.build()
@@ -211,7 +213,8 @@ async function pledge(label, from, plan) {
 	const { outputs, block } = await send(label, await sign(tx, payer));
 	const boxes = new Map();
 	plan.forEach(([c], i) => boxes.set(c.name, [...(boxes.get(c.name) ?? []), outputs[i]]));
-	return { boxes, change: outputs.filter((o) => o.ergoTree === payer.ergoTree), block };
+	const to = (who) => outputs.filter((o) => o.ergoTree === who.ergoTree);
+	return { boxes, fees: to(mewFee), change: to(payer), block };
 }
 const payout = async (c, boxes) =>
 	payoutTx({ boxes, tokenId: c.tokenId, height: await tip(), creatorAddress: creator.address, feeAddress: mewFee.address });
@@ -272,6 +275,12 @@ const pledges = await pledge(
 	)
 );
 coins = pledges.change;
+{
+	const paid = sum(pledges.fees.flatMap((o) => o.assets.map((a) => a.amount)));
+	const due = sum([7_000n, 4_000n, 500n].map((amount) => backerFee({ tokenId: TOKEN, amount }))) * 4n;
+	if (pledges.fees.length !== 24 || paid !== due) throw new Error(`the backers' fees are off: ${paid} of ${due}`);
+	log(`the fee address got the backers' 1%: ${pledges.fees.length} boxes, ${paid} token units`);
+}
 const waits = [funded.block, minted.block, pledges.block];
 const boxesOf = (c) => pledges.boxes.get(c.name);
 
@@ -353,7 +362,7 @@ for (const suffix of ['', 'Token']) {
 	const boxes = [];
 	for (let left = BIG; left > 0; left -= 125) {
 		const n = Math.min(left, 125);
-		const p = await pledge(`${n} small pledges`, coins, Array.from({ length: n }, () => [c, alice, ERG / 500n]));
+		const p = await pledge(`${n} small pledges`, coins, Array.from({ length: n }, () => [c, alice, ERG / 500n]), { fees: false });
 		boxes.push(...p.boxes.get('big'));
 		coins = p.change;
 		waits.push(p.block);

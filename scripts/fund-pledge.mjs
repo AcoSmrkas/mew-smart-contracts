@@ -14,7 +14,7 @@ const source = readFileSync(
 	'utf8'
 );
 
-const FEE_DIVISOR = 100n; // 1%
+const FEE_DIVISOR = 20n; // 5%
 export const TX_FEE_ALLOWANCE = 5_000_000n; // 0.005 ERG
 
 const treeOf = (address) => ErgoAddress.fromBase58(address).ergoTree;
