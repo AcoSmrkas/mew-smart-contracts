@@ -35,6 +35,7 @@ All contracts are ErgoTree v1, compiled with `@fleet-sdk/compiler` 0.10.0.
 | [DEX](https://dex.mewfinance.com) | [Mew V2 pool, ERG/token](contracts/dex/pool-n2t.es) | A full-range constant-product pool. Its new box can sit at any output, so one transaction can trade through several pools. LPs keep the whole swap fee; there is no protocol fee and no config. | [`Kbx9nExB…qX4VhS`](https://explorer.ergoplatform.com/en/addresses/Kbx9nExB6YLY9nPm63BnE4c8vbrfKSoeHuXjeVLwkHjB31Vmgh8HTDVm3yCBncvJmMbwhyng7zbbDSBvRUn3isfNs33smpnL7YnDwAiLizis3P8YTqsuqrsBAmy4SfbH72Mdz27zF8qqGyUrZRoEaSXUV2VULHG7ahPZ5aoDWqWv5WSqhdcg5sRNx3PYtp81QU36eLfWnpwbvk9qdRnwJn3gKKUHFN2muxHmsDGhzeHR6fAzRGNe5W2t29UpvcfDfthtpU8s7q5piJuVe5zUARXqC11xY1LiYf3JBV1rZtqczEsLix3C7eZS6S71tQKKjmiZ2Dw4BL4QBFt2V2waG3DgMW7MeUU5KJyaJPuUEWsYbepBs2garVfqyhzieiJvvV1CtmM9vGBeqraEczSAT8tJRh9shWTRQNNyBDAuHvRsgyUDGdLfw29ck21Wd59tGwzxvEYB8eUTyDQgeSTQdTpTLDKqoj3Zm4PCJmC5JJN7KzPtANv7sW3wNuj2EcS4RYNb26jxYFWKKMLhLhSofTtX8svfiKQZJo5DFGoXyt4upuS64M1pw6PjKUvN6vfCcm6EjvxG7PeBPGttcvYPCncgEs4wSqrdtY5AYD4muwecWQjiskWiS6G7aa1nHWjVGve6v17YNafepS4zf2dbqqX4VhS) |
 | DEX | [Mew V2 pool, token/token](contracts/dex/pool-t2t.es) | The same pool for two tokens. | [`a3UNMCjJ…6LqESa`](https://explorer.ergoplatform.com/en/addresses/a3UNMCjJGBZ9PRyvgE4ALQxvGzFFP2qBi6VigCjgbtuSS4Sdcw7dyWcvdikYMkTepH5ZDun3CE3x5kxEnJUqTe1pZVph4DNK4rZCBbioXFB6TzhXdnj3Hb2cSvRdAXzg3BHvJchL3PVZLfrSF8uP4RUbvY6KBp25ktocijt3esUEHrtQcZGKAbLPMgnPs4RVPNFdZGhhQL1Wf6WeiGL6XVu7rMpndj6wrbisiHSMvVNwR7T65r1jzSqLCWBZ7oQSjDpCDTZXhYWSsnXQ8R5PvGx1ELjF7JxKFYmWDo1nvni7qYLxSRywExdee7yvB3tEFLA2BGArN7sYv4k5sRRVFSEnNN5HzrdPQxezRbbjFBt72GvsHyCMxvLFjNGTToAEk9HnmuiudQYSLz2Afvpiknikuf5mRzE4pNcqs5PyWwDiDNccWK13SsvteYUxHxawnq4GNNxQ2afiRmComyWqieQBNA5S8iwjuym4gqVc3svjxzi4cxRuwSneCM1fpghVJ7LJCxmTzcUuHtQRQDYJU7VtouNM2BGovQoHytHrWAWro5xrh3Yp68jFLLoB45iD65cGFFouZ2wTMQf1Xo5DQJ4jmg2vLCZrZ8wzt3b3E99YKtN5H9dzFdFngRAezfKcNYuk4ZPKqPiSvk4QcYu2LkmMMGKVFHakpnteamB2wnUPoBsBgaiT7Fd6LqESa) |
 | DEX | [Mew V2 swap order](contracts/dex/swap-order.es) | A swap by order through one Mew V2 pool: the trader locks what they sell and the least they accept. Anyone can fill it against the pool it names, and the trader receives everything that pool pays for it at the time, at their own address; the filler keeps the execution fee. The trader can cancel at any time. | [`Wke4aWxQ…zgBQ33`](https://explorer.ergoplatform.com/en/addresses/Wke4aWxQforMzSP67ijkbkFPjMgTDj5HhmJPpiPzfGL9ANYrhmgJrgq3DuJ59inApa81JNTW49ya4GtKQzhxkUdz8frVzj5DFj2cNLgdEcJjUwFFDpDs9PBexQbAnMWpDr6CUihDvDcYD2vwLSDF2WYzBw1DjV5dHBa7di68XnYKWYodBESvUKkzcBuJrv3iH7JvNaimjvQu3HSJQNM844etXSMDYgMNLf8DQLXTDeDT4mJ8cSNrmE8hoWNhMkbLd1kYzDKcF9KjCQDkeJM6Q8uxDsoYxTHzSoY9tbqvehq5kDp4bjQ6rgbGZZdyCguVGAx46zxzUVjPECU1YCMVEKzmE1ravTFBfCfmhusejF2cxFbrDpAdBbzJZ5SMYT7fFjx7hPZQhVizypzKyhEmcuZuZNBWr7kdCjceBGNXmeW16CTACsSgoPurEJDCS2gACduawsJ1T8RTFzhqPDdFmuNdbn8qMffhxhjT54jTRkpPHzW597zn7UYADikC3AdExLwaiHN67FiBPtizJeA61DtWdA6fJadAz181tW7tHsmDLbjJvacgWJcpkcMA15jAxVo8ShQ5bTZhQV4dqvRxUP2crf7RJBXYkZEjprsTUt3yqLZ71VsGh8QwHvJCzYrhnnkcj6knS7VQAAtx2TJaabyk9sweZxa1wh4TuS3dJ72Egh5uUNLpHTXguCzbM7JriBnpTwxAyHN2HijCjHFAr9Cv8hxBRj3LxgbkjP6qChNFeQgA8h2gQznpWUxUJsMGkJEvV2PoXFaUzpPzDq37aoGJNp6JU6RGqnbHpqpLZgqXzYXrL7i4AUC9etbYhQdktC9UQQufPfVymhQmbJ22g5iFqFG1HKZ3rQVsTsjQTfT775mpMPmxpGwP2aSkVk3Up84AY61bpx3WodVARPbe6sUc7oQjkGEXwWBFhEXDA8ELs59ZrNNqFfVDwhsiyLCiatt5AmoXNBXoNogJDsg1tnkfrmHwYU86vAqtPeYgv6TScucosAbhev6Szy2HU4qaKkehwiiUCB2YiAoScCEG57zgBQ33) |
+| [Fund](https://fund.mewfinance.com) | [Pledge](contracts/fund/pledge.es) | All-or-nothing crowdfunding, one box per contribution. If the pledges reach the goal, the creator is paid and the fee address receives 5%. If not, each backer can take their own pledges back. | [one per campaign](contracts/fund#campaign-settings) |
 
 Anyone can spend a Mew V2 pool box without changing it, so a transaction built on a pool box can stop
 being valid at any time: whoever builds one (the DEX, a batcher) rebuilds it on the pool's newest box.
@@ -47,6 +48,10 @@ A Lithos Lock campaign has its parameters compiled in, so each campaign has its 
 one above is Season 1. New campaigns use [`campaign.es`](contracts/lithos-lock/campaign.es)
 (v4). The parameters, the reward curve and the audit are in
 [`contracts/lithos-lock`](contracts/lithos-lock).
+
+A Mew Fund campaign also has its settings compiled in, so each campaign has its own address.
+`npm run verify` checks three example campaigns; the settings are in
+[`contracts/fund`](contracts/fund).
 
 ## Previous versions
 
@@ -84,7 +89,7 @@ exploited in the incident.
 ```
 contracts/<app>/*.es   live contracts
 legacy/<app>/*.es      earlier versions (dated files: replaced 2026-10)
-deployed.json          source → address (or Lithos deployment file) for every contract
+deployed.json          source → address (or a file with settings and addresses) for every contract
 scripts/verify.mjs     the check behind npm run verify
 scripts/testnet-*.mjs  testnet runs (see each file's header)
 scripts/mutate-*.mjs   mutation checks: weaken each rule, expect a test to fail

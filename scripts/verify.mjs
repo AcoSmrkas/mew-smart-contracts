@@ -10,9 +10,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from '@fleet-sdk/compiler';
-import { ErgoAddress } from '@fleet-sdk/core';
+import { ErgoAddress, Network } from '@fleet-sdk/core';
 import { hex } from '@fleet-sdk/crypto';
 import { SByte, SColl, SInt, SLong } from '@fleet-sdk/serializer';
+import { compilePledge } from './fund-pledge.mjs';
+import { pledgeTree } from './fund-pledge-tree.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(root, path), 'utf8');
@@ -109,9 +111,29 @@ async function verifyLithos(entry) {
 	check(BigInt(nft.emissionAmount) === 1n, 'the campaign NFT supply is exactly 1');
 }
 
+// --- Mew Fund: a campaign's settings are compile-time constants. -------------
+// Every campaign has its own address, so example campaigns are pinned. The site
+// fills in template.json instead of compiling: both must give the same tree.
+
+async function verifyFundPledge(entry) {
+	for (const { name, params, ergoTree, address } of readJson(entry.vectors)) {
+		const p = { ...params, goal: BigInt(params.goal) };
+		const settings = {
+			creatorKey: ErgoAddress.fromBase58(p.creatorAddress).ergoTree.slice(6),
+			feeTree: ErgoAddress.fromBase58(p.feeAddress).ergoTree,
+			tokenId: p.tokenId,
+			goal: p.goal,
+			end: p.end
+		};
+		check(compilePledge(p) === ergoTree, `${name}: source + settings compile to the pinned tree`);
+		check(pledgeTree(settings) === ergoTree, `${name}: the site's template gives the same tree`);
+		check(ErgoAddress.fromErgoTree(ergoTree, Network.Mainnet).encode() === address, `${name}: and the pinned address`);
+	}
+}
+
 // -----------------------------------------------------------------------------
 
-const verifiers = { plain: verifyPlain, 'lithos-campaign': verifyLithos };
+const verifiers = { plain: verifyPlain, 'lithos-campaign': verifyLithos, 'fund-pledge': verifyFundPledge };
 
 for (const entry of readJson('deployed.json').contracts) {
 	console.log(`${entry.name}${entry.status === 'live' ? '' : ` (${entry.status})`}`);
