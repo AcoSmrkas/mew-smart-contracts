@@ -10,8 +10,12 @@ const BACKER_FEE_DIVISOR = 100n; // 1%, paid on top of a pledge
 const MIN_FEE_ERG = 100_000n; // 0.0001 ERG; a node refuses a box with much less
 /** ERG a token pledge carries, so that even one pledge can fund its payout or refund. */
 export const TOKEN_PLEDGE_ERG = 5_000_000n; // 0.005 ERG
-/** The most pledges one payout spends. A node's mempool takes this many with room to spare. */
-export const MAX_PLEDGES = 400;
+const MIN_SHARE = 400n; // a pledge counts from 1/400 of the goal
+/**
+ * The most pledges one payout spends: twice what any goal can need, so that every pledge can be
+ * paid out once the goal is met (payoutGroups). A node's mempool takes this many with room to spare.
+ */
+export const MAX_PLEDGES = 800;
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0n);
 /** What a pledge adds to the goal. */
@@ -42,7 +46,7 @@ export function backerFeeOutput({ tokenId, amount, feeAddress }) {
 
 /**
  * Whether a box at the campaign's address is a pledge as pledgeOutput makes it. Anyone can send
- * anything there; apps ignore the rest, so that junk can't get in the way of a payout.
+ * anything there. Its backer can take it back, whatever the amount.
  */
 export function isPledge(box, tokenId) {
 	if (!/^08cd0[23][0-9a-f]{64}$/.test(box.additionalRegisters?.R4 ?? '')) return false;
@@ -50,28 +54,35 @@ export function isPledge(box, tokenId) {
 	return box.assets.length === 1 && box.assets[0].tokenId === tokenId && BigInt(box.value) >= TOKEN_PLEDGE_ERG;
 }
 
+/** The least that counts as a pledge to a goal: 1/400 of it, rounded up. Apps take no less. */
+export const leastPledge = (goal) => (goal + MIN_SHARE - 1n) / MIN_SHARE;
+
 /**
- * Which pledges to pay out together: groups of at most MAX_PLEDGES that each reach the goal.
- * One group with everything whenever that fits, and [] while the goal is not met. With too many
- * pledges for that, the smallest may be left out; their backers take them back later.
+ * Whether a box counts: for the amount raised, for a payout, and in an app's own log. Tiny pledges
+ * don't, or thousands of them, which cost next to nothing, could get in the way of a payout.
+ */
+export const counts = (box, { tokenId, goal }) => isPledge(box, tokenId) && pledged(box, tokenId) >= leastPledge(goal);
+
+/**
+ * Which pledges to pay out together: all that count, in as few groups of at most MAX_PLEDGES as
+ * hold them, or [] while the goal is not met. Every group reaches the goal: one that didn't would
+ * have fewer than 400 pledges and, being the poorest, would have kept the others to 400 at most,
+ * and that many fit in fewer groups.
  */
 export function payoutGroups(boxes, { tokenId, goal }) {
 	const pledges = boxes
-		.filter((box) => isPledge(box, tokenId))
+		.filter((box) => counts(box, { tokenId, goal }))
 		.map((box) => ({ box, amount: pledged(box, tokenId) }))
 		.sort((a, b) => (a.amount === b.amount ? 0 : a.amount < b.amount ? 1 : -1));
-	for (let n = Math.ceil(pledges.length / MAX_PLEDGES); n > 0; n--) {
-		const groups = Array.from({ length: n }, () => ({ boxes: [], total: 0n }));
-		// Largest first, each to the group that has the least so far.
-		for (const { box, amount } of pledges.slice(0, n * MAX_PLEDGES)) {
-			const open = groups.filter((g) => g.boxes.length < MAX_PLEDGES);
-			const group = open.reduce((a, b) => (b.total < a.total ? b : a));
-			group.boxes.push(box);
-			group.total += amount;
-		}
-		if (groups.every((g) => g.total >= goal)) return groups.map((g) => g.boxes);
+	const groups = Array.from({ length: Math.ceil(pledges.length / MAX_PLEDGES) }, () => ({ boxes: [], total: 0n }));
+	// Largest first, each to the group that has the least so far.
+	for (const { box, amount } of pledges) {
+		const open = groups.filter((g) => g.boxes.length < MAX_PLEDGES);
+		const group = open.reduce((a, b) => (b.total < a.total ? b : a));
+		group.boxes.push(box);
+		group.total += amount;
 	}
-	return [];
+	return groups.every((g) => g.total >= goal) ? groups.map((g) => g.boxes) : [];
 }
 
 /** One payout: the given pledges in, the creator's box first, the Mew fee second, nothing else. */

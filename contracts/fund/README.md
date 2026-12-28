@@ -71,21 +71,25 @@ them apart (one block between their ends is enough).
   goal, and the creator would lose the rest.
 - Only `INPUTS(0)` runs the full check. Every other pledge checks that
   `INPUTS(0)` is a pledge of the same campaign, so the cost grows linearly:
-  about 2,700 per pledge, and a node's mempool takes up to 4,900,000.
+  about 3,000 per pledge, and a mainnet node's mempool takes up to 4,900,000.
 
 **Refund**, after `_payoutEnd`: the backer whose key is in R4.
 
 ## Known limits
 
+- **The goal does not protect backers from the creator.** A creator who is short can
+  pledge the rest themselves, pay out at once and get it back, for a fee of 5% of
+  the goal. The contract can't tell a creator from a backer.
+- A pledge is locked until `_payoutEnd`, even when the campaign has clearly failed.
 - After the creator's day, whoever pays out chooses the pledges. Ones left out
   can be paid out only if they reach the goal again; otherwise they are refunded.
   A creator who pays out in time decides this themselves.
-- One payout spends at most 400 pledges in our apps. They ask for at least 1/400
-  of the goal per pledge, so a goal that is met can always be paid out.
+- The contract takes a pledge of any size. Our apps count one from 1/400 of the goal
+  (`counts`): thousands of tiny ones, which cost next to nothing, could otherwise get
+  in the way of a payout. They put up to 800 pledges in one payout, so once the goal
+  is met every pledge that counts can be paid out. Smaller ones go back to their backers.
 - The contract can't tell when a pledge was made. One sent after the end still
   counts until `_payoutEnd`.
-- A creator can pledge to their own campaign. That is a real pledge, and it pays
-  the fee like any other.
 - One funding asset per campaign. The contract does not protect other tokens in
   a pledge box, and a box without a valid R4 can be paid out but never refunded.
   Our apps never make such boxes, and ignore them (`isPledge`).

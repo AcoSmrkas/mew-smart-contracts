@@ -5,9 +5,10 @@
 // - pledges as an app does, with the backer's fee next to each pledge
 // - pays out as the creator, before the end and on the creator's day
 // - pays out with no signature once anyone can, also 250 pledges at once
+// - measures what a pledge costs in a payout, and that a mainnet node takes MAX_PLEDGES of them
 // - gives pledges back after a failed campaign
 // - has the node refuse everything else: early or unsigned payouts, a short fee, a skimmed
-//   creator, foreign inputs, early refunds, other people's refunds
+//   creator, foreign inputs, early refunds, other people's refunds, a pledge to an invalid key
 // - checks both limits (720 and 2,160 blocks after the end) at the exact block
 //
 // Campaigns are built from contracts/fund/template.json, as the apps do. Wallet transactions
@@ -26,7 +27,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { PAYOUT_BLOCKS, pledgeTree, SOLO_BLOCKS } from './fund-pledge-tree.mjs';
-import { backerFee, backerFeeOutput, payoutTx, pledgeOutput, refundTx } from './fund-pledge-tx.mjs';
+import { backerFee, backerFeeOutput, MAX_PLEDGES, payoutTx, pledgeOutput, refundTx } from './fund-pledge-tx.mjs';
 
 const [DIR, libDir] = process.argv.slice(2);
 if (!DIR || !libDir) throw new Error('usage: testnet-fund-pledge.mjs <state-dir> <dir-with-ergo-lib-0.28>');
@@ -39,7 +40,8 @@ const NODE = process.env.TESTNET_NODE ?? 'http://176.9.15.237:9052';
 const MINER_FEE = 1_100_000n;
 const TX_FEE_ALLOWANCE = 5_000_000n; // _txFee in the contract
 const ERG = 1_000_000_000n;
-const BIG = 250; // pledges in the big payout; a testnet block fits about 300
+// A mainnet node: the most a transaction may cost in its mempool, and what an input costs there.
+const MAINNET = { maxCost: 4_900_000, inputCost: 2_407 };
 
 // --- log, json ----------------------------------------------------------------
 fs.mkdirSync(DIR, { recursive: true });
@@ -356,20 +358,52 @@ for (const suffix of ['', 'Token']) {
 	}
 }
 
-// Many pledges in one payout.
+// A creator key that is no point of the curve: a node takes no box at such an address, so nobody
+// can lose a pledge there.
 {
-	const c = campaign('big', { end: height + stages.anyone, goal: (BigInt(BIG) * ERG) / 500n });
+	const ergoTree = pledgeTree({ creatorKey: '02' + '5'.padStart(64, '0'), feeTree: mewFee.ergoTree, tokenId: null, goal, end: height + 500 });
+	const tx = new TransactionBuilder(await tip())
+		.from(coins)
+		.to(pledgeOutput({ ergoTree, tokenId: null, amount: goal, backerKey: alice.key }))
+		.sendChangeTo(payer.address)
+		.payFee(MINER_FEE)
+		.build()
+		.toEIP12Object();
+	const why = await check(withProofs(tx, tx.inputs.map(() => payer))).then(() => 'NOT refused', String);
+	if (!/malformed/.test(why)) throw new Error(`a pledge to an invalid creator key: ${why}`);
+	refused++;
+	log('refused: a pledge to a campaign whose creator key is invalid');
+}
+
+// Many pledges in one payout. Their number is a matter of cost: here a transaction may cost as much
+// as a block, 1,000,000, which is too little for MAX_PLEDGES but enough to measure one pledge.
+for (const tokenId of [null, TOKEN]) {
+	const unit = tokenId ? 'token' : 'ERG';
+	const amount = tokenId ? 10n : ERG / 500n;
+	const c = campaign(`big ${unit}`, { end: height + stages.anyone, goal: 25n * amount, tokenId });
 	const boxes = [];
-	for (let left = BIG; left > 0; left -= 125) {
+	for (let left = 400; left > 0; left -= 125) {
 		const n = Math.min(left, 125);
-		const p = await pledge(`${n} small pledges`, coins, Array.from({ length: n }, () => [c, alice, ERG / 500n]), { fees: false });
-		boxes.push(...p.boxes.get('big'));
+		const p = await pledge(`${n} small ${unit} pledges`, coins, Array.from({ length: n }, () => [c, alice, amount]), { fees: false });
+		boxes.push(...p.boxes.get(c.name));
 		coins = p.change;
 		waits.push(p.block);
 	}
-	const tx = withProofs(await payout(c, boxes));
-	log(`a payout of ${BIG} pledges is ${json(tx).length} characters of JSON`);
-	waits.push((await send(`${BIG} pledges paid out at once, with no signature`, tx)).block);
+	let most = 1;
+	for (let over = boxes.length + 1; over - most > 1; ) {
+		const n = (most + over) >> 1;
+		const why = await check(withProofs(await payout(c, boxes.slice(0, n)))).then(() => '', String);
+		if (why && !/cost/i.test(why)) throw new Error(`${n} ${unit} pledges: ${why}`);
+		if (why) over = n;
+		else most = n;
+	}
+	const each = Math.ceil(info.parameters.maxBlockCost / most) + MAINNET.inputCost - info.parameters.inputCost;
+	log(`${unit}: a cost of ${info.parameters.maxBlockCost} takes ${most} pledges here; on mainnet ${MAX_PLEDGES} cost at most ${each * MAX_PLEDGES} of ${MAINNET.maxCost}`);
+	if (each * MAX_PLEDGES > MAINNET.maxCost) throw new Error('MAX_PLEDGES is too many');
+	while (boxes.length) {
+		const some = boxes.splice(0, Math.min(most, 250));
+		waits.push((await send(`${some.length} ${unit} pledges paid out at once, with no signature`, withProofs(await payout(c, some)))).block);
+	}
 }
 
 // Both limits at the exact block. A transaction checked now is checked for block tip + 1.
