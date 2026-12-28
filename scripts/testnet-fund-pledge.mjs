@@ -63,7 +63,8 @@ async function req(path, body) {
 		signal: AbortSignal.timeout(30_000)
 	});
 	const text = await res.text();
-	if (!res.ok) throw new Error(`${res.status} ${path}: ${text.slice(0, 700)}`);
+	// A refusal can quote the whole transaction, with the reason at the end.
+	if (!res.ok) throw new Error(`${res.status} ${path}: ${text.length > 900 ? `${text.slice(0, 500)} … ${text.slice(-400)}` : text}`);
 	return JSON.parse(text, (_, v, ctx) => (typeof v === 'number' && !Number.isSafeInteger(v) ? ctx.source : v));
 }
 const tip = async () => Number((await req('/info')).fullHeight);
