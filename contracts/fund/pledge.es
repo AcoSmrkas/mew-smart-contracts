@@ -27,7 +27,8 @@
   // reaches the goal, and keep the rest from the creator. After _soloEnd
   // anyone can, with no signature.
   // Only INPUTS(0) runs the full check; every other pledge checks that
-  // INPUTS(0) is a pledge of the same campaign, which keeps the cost linear.
+  // INPUTS(0) is a pledge of the same campaign whose script has to run, which
+  // keeps the cost linear.
   //
   // After _payoutEnd: each backer can take their own box back.
 
@@ -63,7 +64,14 @@
 
       sigmaProp(paysOut) && (sigmaProp(HEIGHT > _soloEnd) || _creator)
     } else {
-      sigmaProp(INPUTS(0).propositionBytes == SELF.propositionBytes)
+      // From 1,051,200 blocks on (about four years) anyone can spend a box as
+      // storage rent, and its script does not run. The sender dates a box, so
+      // one that old can turn up at a new campaign: never follow it.
+      val first = INPUTS(0)
+      sigmaProp(
+        first.propositionBytes == SELF.propositionBytes &&
+        first.creationInfo._1 > HEIGHT - 1051200
+      )
     }
   } else {
     SELF.R4[SigmaProp].get
